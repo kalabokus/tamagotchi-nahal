@@ -158,8 +158,6 @@ export function misbehave(s,id,caught,rand=Math.random){
  return {mode:'happy',text:trick.lines[Math.floor(rand()*trick.lines.length)]}
 }
 
-// Both replies belong to the player. A demand never changes the game
-// until the player has answered, except for the broken cup in the intro.
 export const grumbles=[
  'Да какого хрена ты тычешь в меня пальцем?!',
  'Хрен тебе, а не «мяу». Сам помяукай!',
@@ -199,6 +197,47 @@ export const demands={
   refuse:'Верни кубок!',accept:'Забирай',
   no:'Забирай. Всё равно я его уже облизал.',yes:'Так и запиши в протоколе. Я выиграл всухую!'}
 }
+// Seconds of active play between spontaneous scenes.
+export function prankDelay(manners,jitter=Math.random()){
+ return Math.round((20+160*(clamp(manners)/100)**2)*(1+jitter/2))
+}
+export function canPrank(s){
+ return s.auto!==false&&!s.dead&&!s.sleep&&!s.sick
+}
+export function nextPrank(s,rand=Math.random){
+ if(!canPrank(s))return null
+ const available=[...Object.keys(tricks),...Object.keys(demands)].filter(id=>{
+  if(id==='cheat')return s.wins>0
+  if(id==='mark')return !s.wet
+  if(id==='blame')return !s.mess||s.mess==='cup'
+  if(tricks[id]?.mess)return !s.mess
+  return true
+ })
+ // Keep a separate rotation per pet. Never overwrite an unfinished cleanup.
+ let seen=s.prankCycle||[]
+ let pool=available.filter(id=>!seen.includes(id))
+ if(!seen.length)pool=pool.filter(id=>id==='mark'||id==='swear')
+ if(!pool.length){
+  pool=available.filter(id=>id!==seen.at(-1))
+  seen=[]
+ }
+ const id=pool[Math.floor(rand()*pool.length)]
+ s.prankCycle=[...seen,id]
+ return id
+}
+function swear(s){
+ const line=curses[(s.curses||0)%curses.length]
+ s.curses=(s.curses||0)+1
+ return line
+}
+export function openingLine(s,id,spontaneous){
+ if(spontaneous){
+  if(id==='swear')return swear(s)
+  if(id==='tip')return 'Я тут лежу, украшаю квартиру. Где мои чаевые?'
+  if(id==='cheat')return 'Помнишь свой кубок? Я пересчитал очки. Гони сюда!'
+ }
+ return id==='swear'?grumbles[(s.rants||0)%grumbles.length]:demands[id].line
+}
 export function replyToDemand(s,id,yielded){
  const d=demands[id]
  if(!d||s.dead||s.sleep||s.sick)return null
@@ -221,10 +260,6 @@ export function replyToDemand(s,id,yielded){
   s.brat=false;s.boss=false
   if(id==='blame'&&s.mess==='cup')s.mess=null
  }
- if(id==='swear'&&yielded){
-  const line=curses[(s.curses||0)%curses.length]
-  s.curses=(s.curses||0)+1
-  return line
- }
+ if(id==='swear'&&yielded)return swear(s)
  return yielded?d.yes:d.no
 }
