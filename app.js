@@ -1,10 +1,10 @@
 import {allSpots,drawGlass,localPoint,wipe} from './glass.js'
 import {landscape} from './sky.js'
-import {icon,character,logo,scene,demandScene} from './art.js'
-import {create,stage,needs,tick,act,finishGame,phrase,day,tricks,misbehave,demands,replyToDemand,openingLine,temper,temperNames,trickPlan,prankDelay,canPrank,nextPrank} from './engine.js'
+import {icon,character,logo,scene,demandScene,drawGrowth,growthMs} from './art.js'
+import {create,say,stage,appearance,growthPath,forms,needs,tick,act,finishGame,phrase,day,tricks,misbehave,demands,replyToDemand,openingLine,temper,temperNames,trickPlan,prankDelay,canPrank,nextPrank} from './engine.js'
 const $=q=>document.querySelector(q),$$=q=>Array.from(document.querySelectorAll(q))
 const dialog=$('dialog'),content=$('#content'),key='nahal-v1'
-let data,pet,response,expiry=0,frame=0,wasEgg=false,game=null,audio
+let data,pet,response,expiry=0,frame=0,game=null,audio,growth=null,preview=null,tipAt=0
 function load(){
  try{return JSON.parse(localStorage.getItem(key))}catch{return null}
 }
@@ -58,9 +58,29 @@ function soundIcon(){
  $('#sound').ariaLabel=data.sound?'Выключить звук':'Включить звук'
  $('#sound').title=$('#sound').ariaLabel
 }
+const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const growthLines={baby:'Ну привет. Есть чего пожевать?',kitten:'Смотри, у меня клык вырос!',teen:'Я уже большой. Не тискай меня.'}
+function animateGrowth(){
+ const {path,at}=growth
+ const ms=performance.now()-at,index=Math.floor(ms/growthMs)
+ if(index>=path.length-1){growth=null;render();return}
+ const to=path[index+1]
+ const text=ms%growthMs<growthMs*.44?(path[index]==='egg'?'Сейчас вылезу!':'Ой, что это со мной?'):(growthLines[to]||'Теперь я — '+forms[to]+'!')
+ if($('.speech').textContent!==text)$('.speech').textContent=text
+ drawGrowth($('#pet canvas'),path[index],to,ms%growthMs,reduced())
+}
+function tryGrowth(){
+ if(growth||document.hidden||pet.dead||pet.sleep||pet.sick||dialog.open||stunt||speaking()||egg())return
+ const path=growthPath(pet)
+ if(!path.length)return
+ growth={path,at:performance.now()}
+ delete pet.grewFrom
+ save();beep([392,523,659,784]);animateGrowth()
+}
 function draw(){
+ if(growth)return animateGrowth()
  const pose=pet.dead?'gone':egg()?'egg':pet.sleep?'sleep':speaking()?response.mode:pet.sick?'sick':pet.brat?'mad':frame%19===17?'blink':'idle'
- character($('#pet canvas'),pose,frame,pet.form)
+ character($('#pet canvas'),pose,frame,appearance(pet))
 }
 function render(){
  const req=needs(pet)
@@ -75,7 +95,7 @@ function render(){
  $('.screen').classList.toggle('night',pet.dark)
  $('time').textContent=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})
  const text=egg()?'Эй, кто там снаружи?':speaking()?response.text:phrase(pet)
- if($('.speech').textContent!==text)$('.speech').textContent=text
+ if(!growth&&$('.speech').textContent!==text)$('.speech').textContent=text
  $$('.bar').forEach((b,i)=>{
   const v=pet[meters[i][0]]
   b.setAttribute('aria-valuenow',Math.round(v))
@@ -109,15 +129,17 @@ function update(){
  }
 }
 function popup(title,html=''){
+ tipAt=0;preview=null
+ if(growth){growth=null;render()}
  endStunt()
  $('#heading').textContent=title
  content.innerHTML=html
  if(!dialog.open)dialog.showModal()
  dialog.scrollTop=0
 }
-function close(){game=null;dialog.close()}
+function close(){game=null;preview=null;dialog.close()}
 $('#close').onclick=close
-dialog.addEventListener('cancel',()=>game=null)
+dialog.addEventListener('cancel',()=>{game=null;preview=null})
 dialog.onclick=e=>{if(e.target===dialog)close()}
 function choices(...options){
  const group=document.createElement('div');group.className='choices'
@@ -164,9 +186,11 @@ function beginDemand(id,{skipIntro=false,automatic=false,afterMeal=false,retort}
  $('#trickStage').hidden=false
  $('#countdown').hidden=intro||!automatic
  $('#verdict').hidden=intro
- $('#taunt').textContent=intro?(id==='mark'?'Сейчас поставлю свой водяной знак!':'Смотри мне в глаза. Видишь кружку?'):retort||openingLine(pet,id,automatic&&!afterMeal)
+  const warning=id==='mark'?say(pet,'А ну отойди. Сейчас брызнет.','Я тут помечу, ладно?','Ой, я сейчас не дотерплю…'):
+  say(pet,'Смотри, с одного тычка!','Спорим, не разобьётся?','Ой, сейчас упадёт!')
+ $('#taunt').textContent=intro?warning:retort||openingLine(pet,id,automatic,afterMeal)
  if(automatic)save()
- $('#catchIt').textContent=demands[id].refuse
+ $('#catchIt').textContent=id==='tip'&&!afterMeal?'Хватит сладкого':demands[id].refuse
  $('#allowIt').textContent=automatic&&id==='swear'&&(retort||temper(pet)==='wild')?'И что ещё?':demands[id].accept
  beep(id==='swear'?[440,155,466,155]:id==='mark'?[740,824,988,1175]:[659,784,1046])
  drawStunt()
@@ -206,7 +230,7 @@ function runDemand(elapsed){
    if($('#allowIt').textContent!==label)$('#allowIt').textContent=label
   }
   if(['yes','no'].includes(stunt.phase)&&elapsed>3700)return endStunt()
-  return drawGlass($('#scene'),stunt.phase,elapsed,pet.form,stunt.phase==='intro'?allSpots:stunt.phase==='ask'?pet.wet:stunt.toClean,stunt.cursor)
+  return drawGlass($('#scene'),stunt.phase,elapsed,appearance(pet),stunt.phase==='intro'?allSpots:stunt.phase==='ask'?pet.wet:stunt.toClean,stunt.cursor)
  }
  if(stunt.phase==='intro'&&elapsed>=1450){
   pet.mess='cup';save();render()
@@ -214,7 +238,7 @@ function runDemand(elapsed){
   return beginDemand('blame',{skipIntro:true,automatic:stunt.automatic})
  }
  if(['yes','no'].includes(stunt.phase)&&elapsed>4300)return endStunt()
- demandScene($('#scene'),stunt.id,stunt.phase,elapsed,pet.form)
+ demandScene($('#scene'),stunt.id,stunt.phase,elapsed,appearance(pet))
 }
 function endStunt(){
  if(!stunt)return
@@ -261,7 +285,7 @@ function drawStunt(){
   if(elapsed>=countdownMs)return decide(false)
   $('#countdown i').style.width=(100-elapsed/countdownMs*100)+'%'
  }else if(elapsed>3400)return endStunt()
- scene($('#scene'),stunt.id,stunt.phase,elapsed,pet.form)
+ scene($('#scene'),stunt.id,stunt.phase,elapsed,appearance(pet))
 }
 const glass=$('#scene')
 function wipeGlass(event){
@@ -291,16 +315,25 @@ glass.addEventListener('lostpointercapture',e=>{
 $('#catchIt').onclick=()=>decide(true)
 $('#allowIt').onclick=()=>decide(false)
 setInterval(()=>{
- if(!document.hidden&&stunt)drawStunt()
+ if(document.hidden)return
+ if(stunt)drawStunt()
+ if(growth)animateGrowth()
+ if(preview&&dialog.open)animatePreview()
+ if(tipAt&&Date.now()>=tipAt){
+  tipAt=0
+  if(!dialog.open&&!stunt&&canPrank(pet))beginDemand('tip',{automatic:true,afterMeal:true})
+ }
 },65)
 setInterval(()=>{
- if(document.hidden||dialog.open||stunt||speaking()||egg()||!canPrank(pet))return
+ if(document.hidden||dialog.open||stunt||growth||speaking()||egg()||!canPrank(pet))return
  if(++idleSeconds<prankDelay(pet.manners,jitter))return
  const id=nextPrank(pet)
  if(tricks[id]){save();beginStunt(id,true)}
  else beginDemand(id,{automatic:true})
 },1000)
 function choose(id){
+ tipAt=0
+ if(growth){growth=null;render()}
  update()
  if((stunt?.phase==='ready'||stunt?.phase==='ask')&&id==='teach')return decide(true)
  endStunt()
@@ -311,10 +344,13 @@ function choose(id){
  if(id==='pet'&&!pet.sleep&&!pet.sick&&pet.auto!==false){
   const now=performance.now()
   streak=now-lastPat<1200?streak+1:1;lastPat=now
-  if(streak===4)return beginDemand('boss',{automatic:true})
+  if(streak===4){
+   if(temper(pet)==='wild')return beginDemand('swear',{automatic:true,retort:'Да хорош уже тыкать, заебал!'})
+   return beginDemand('boss',{automatic:true})
+  }
  }
  if(id==='food'&&!pet.sleep&&!pet.sick&&!pet.brat){
-  beep();popup('Чем кормим?','<p>«Только без этой вашей брокколи»</p>')
+  beep();popup('Чем кормим?','<p>«'+say(pet,'Ну, что там у тебя?','Мне вон то. И вот это.','А можно с вишенкой?')+'»</p>')
   choices(['Бургер',()=>choose('meal'),'food'],['Торт',()=>choose('cake'),'cake'])
   content.insertAdjacentHTML('beforeend','<p class="small">Бургер утоляет голод, а торт поднимает настроение. От каждого четвёртого куска у кота болит живот.</p>')
   return
@@ -323,11 +359,52 @@ function choose(id){
  if(a.play)return start()
  close();save()
  if(pet.auto!==false&&!pet.sleep&&!pet.sick){
-  if(id==='meal'&&a.mode==='eat'){render();return beginDemand('tip',{automatic:true,afterMeal:true})}
+  if(id==='meal'&&a.mode==='eat')tipAt=Date.now()+2400
   if(a.dispute){render();return beginDemand(a.dispute,{automatic:true,retort:a.text})}
  }
  if(id==='clean'&&a.mode==='happy')a.mode='clean'
  tell(a,a.mode==='eat'?(id==='cake'?'cake':'food'):id==='med'&&a.mode!=='mad'?'med':undefined)
+}
+function animatePreview(){
+ const {canvas,label,form,at}=preview
+ const steps=['egg','baby','kitten','teen',form],time=performance.now()-at
+ const i=Math.min(3,Math.floor(time/growthMs))
+ const local=time-i*growthMs
+ const visible=i+Number(local>=growthMs*.44)
+ const caption=['Яйцо','Малыш · с рождения','Котёнок · через час','Подросток · через сутки',forms[form]+' · через трое суток'][visible]
+ if(label.textContent!==caption)label.textContent=caption
+ drawGrowth(canvas,steps[i],steps[i+1],local,reduced())
+ if(time>=growthMs*4)preview=null
+}
+function showGrowth(){
+ popup('Взросление','<canvas id="growthPreview"></canvas><p id="growthLabel"></p><p class="small">Выбери облик для примерки. В игре кот вырастет по-своему.</p><div class="looks"></div>')
+ const canvas=$('#growthPreview'),label=$('#growthLabel')
+ function selectLook(selected){
+  dialog.scrollTop=0
+  $$('.look').forEach(b=>b.setAttribute('aria-pressed',String(b===selected)))
+ }
+ function replay(){
+  selectLook(null)
+  preview={canvas,label,form:pet.form||1,at:performance.now()}
+  animatePreview()
+ }
+ for(let i=1;i<forms.length;i++){
+  const b=button(forms[i],()=>{
+   preview=null;selectLook(b)
+   drawGrowth(canvas,'teen',i,growthMs)
+   label.textContent=forms[i]+' · взрослый кот'
+  },'look')
+  const pic=document.createElement('canvas')
+  character(pic,'idle',0,i)
+  b.prepend(pic);$('.looks').append(b)
+ }
+ const again=button('Ещё раз',replay,'look replay')
+ const eggPic=document.createElement('canvas')
+ character(eggPic,'egg')
+ again.prepend(eggPic);$('.looks').append(again)
+ content.append(button('К статусу',status,'growth-link back'))
+
+ replay()
 }
 function status(){
  beep()
@@ -339,7 +416,8 @@ function status(){
   ['Удачные пакости',pet.tricks||0],['Сорванные пакости',pet.caught||0],
   ['Чистота',pet.wet?'Мокрый экран':tricks[pet.mess]?.mess||(pet.poop?pet.poop+(pet.poop===1?' кучка':' кучки'):'Чисто')],['Победы',pet.wins],['До боли в животе',(4-pet.sweets%4)+(pet.sweets%4===3?' кусок торта':' куска торта')]
  ]
- popup(stage(pet),rows.map(([k,v])=>'<div class="row"><span>'+k+'</span><b>'+v+'</b></div>').join('')+'<p>«'+(pet.dead?'Я улетел. Заведи ещё одного!':'Запиши, что весы врут!')+'»</p>')
+ popup(stage(pet),rows.map(([k,v])=>'<div class="row"><span>'+k+'</span><b>'+v+'</b></div>').join('')+'<p>«'+(pet.dead?'Я улетел. Заведи ещё одного!':say(pet,'Чё смотришь? Это всё шерсть.','А хвост ты тоже взвесил?','Я подрос, да?'))+'»</p>')
+ content.prepend(button('Посмотреть взросление',showGrowth,'growth-link'))
  if(pet.dead)content.append(button('Новое яйцо',()=>{
   data.players[data.index]=pet=create(pet.name);resetTimer();expiry=0;save();close();render()
  },'submit'))
@@ -347,8 +425,8 @@ function status(){
 function start(){
  beep()
  game={round:1,score:0,locked:false}
- popup('Куда я повернусь?','<p id="points"></p><canvas id="match"></canvas><p id="result">«Угадаешь три раза — так и быть, засчитаю тебе победу!»</p>')
- character($('#match'),'idle',0,pet.form)
+ popup('Куда я повернусь?','<p id="points"></p><canvas id="match"></canvas><p id="result">«Три раза угадаешь — ты выиграл!»</p>')
+ character($('#match'),'idle',0,appearance(pet))
  $('#points').textContent='Раунд 1 из 5 · Верных ответов — 0'
  choices(['← Влево',()=>guess(false)],['Вправо →',()=>guess(true)])
 }
@@ -358,8 +436,8 @@ function guess(right){
  g.locked=true
  const way=Math.random()<.5,ok=way===right
  if(ok)g.score++
- character($('#match'),way?'right':'left',2,pet.form)
- $('#result').textContent=(way?'Вправо! ':'Влево! ')+(ok?'Ну и повезло же тебе!':'Мимо! Ха-ха!')
+ character($('#match'),way?'right':'left',2,appearance(pet))
+ $('#result').textContent=(way?'Вправо! ':'Влево! ')+(ok?say(pet,'Да как ты угадал?!','Повезло!','Угадал!'):say(pet,'Ха! Мимо!','А вот и нет!','Почти!'))
  $('#points').textContent='Раунд '+g.round+' из 5 · Верных ответов — '+g.score
  beep(ok?[523,784]:[392,294])
  $$('.choice').forEach(b=>b.disabled=true)
@@ -369,7 +447,7 @@ function guess(right){
   $('#result').textContent+=' «'+line+'»'
   $('.choices').remove()
   if(g.score>=3&&pet.auto!==false){
-   $('#result').textContent='«Эй, я ещё не утвердил результаты!»'
+   $('#result').textContent='«'+say(pet,'Эй! А кубок-то мой!','Чур, кубок мне!','А можно мне подержать кубок?')+'»'
    choices(['Забрать кубок',()=>{close();beginDemand('cheat')}],['Готово',close])
   }else choices(['Ещё раз',()=>choose('game')],['Готово',close])
   return
@@ -379,7 +457,7 @@ function guess(right){
   g.round++;g.locked=false
   $('#points').textContent='Раунд '+g.round+' из 5 · Верных ответов — '+g.score
   $('#result').textContent='А теперь куда?'
-  character($('#match'),'idle',0,pet.form)
+  character($('#match'),'idle',0,appearance(pet))
   $$('.choice').forEach(b=>b.disabled=false)
  },850)
 }
@@ -390,7 +468,7 @@ function profiles(){
  $('form').onsubmit=e=>{
   e.preventDefault();const n=$('#name').value.trim()
   if(!n)return $('#name').focus()
-  pet.name=n;save();close();tell({mode:'happy',text:'Звучит дорого. Одобряю.'})
+  pet.name=n;save();close();tell({mode:'happy',text:say(pet,'Сам так называйся.','А если я не откликнусь?','Мур. Мне нравится.')})
  }
  function switchTo(i){
   streak=0;resetTimer();data.index=i;pet=data.players[i];expiry=0;tick(pet);save();close();render()
@@ -439,7 +517,7 @@ $('#help').onclick=()=>{
   </details>
   <details>
    <summary>Еда, сон, уборка и лечение</summary>
-   <p><b>Еда.</b> Бургер утоляет голод. Торт поднимает настроение, но от каждого четвёртого куска болит живот. Чаевые тортом тоже считаются.</p>
+   <p><b>Еда.</b> Бургер утоляет голод. Торт поднимает настроение, но от каждого четвёртого куска болит живот. Торт, который кот выпросил у тебя, тоже считается.</p>
    <p><b>Свет.</b> Выключи свет, чтобы уложить кота спать. Он проснётся сам. Чтобы разбудить его раньше, включи свет.</p>
    <p><b>Уборка.</b> Убирай за котом, пока не исчезнет значок <b class="notice">!</b>. Если он заболел, дважды нажми «Лечить».</p>
   </details>
@@ -451,7 +529,7 @@ $('#help').onclick=()=>{
   <details>
    <summary>Взросление и сохранение</summary>
    <p>Нажми на имя, чтобы переименовать кота, завести ещё одного или выбрать другого. Игра сохраняется в этом браузере. Время идёт и при закрытой вкладке.</p>
-   <p>Через час малыш станет котёнком, через сутки — подростком, через трое суток — взрослым котом. Если он улетит, открой «Статус» и выбери «Новое яйцо».</p>
+   <p>Через час малыш станет котёнком, через сутки — подростком, через трое суток — взрослым котом. Чтобы посмотреть все стадии и семь взрослых обликов, открой «Статус» и нажми «Посмотреть взросление». Если он улетит, открой «Статус» и выбери «Новое яйцо».</p>
   </details>
  </div>`)
  content.append(button('Понятно',close,'submit'))
@@ -462,6 +540,7 @@ window.addEventListener('storage',e=>{
  const other=incoming.players[incoming.index]
  const switched=data.index!==incoming.index||other.dead||other.born!==pet.born
  if(switched||other.auto!==pet.auto)resetTimer()
+ if(switched||other.sleep||other.dead||other.sick){growth=null;tipAt=0}
  if(switched&&dialog.open)close()
  const changed=['wet','tricks','caught','gaveIn','stoodFirm','curses'].some(k=>other[k]!==pet[k])
  if(stunt&&(switched||changed||other.sleep||other.sick||(stunt.automatic&&other.auto===false)))endStunt()
@@ -472,12 +551,17 @@ window.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&stunt?.demand)endStunt()
  if(dialog.open&&game&&!game.locked&&['ArrowLeft','ArrowRight'].includes(e.key))guess(e.key==='ArrowRight')
 })
-document.addEventListener('visibilitychange',()=>{if(document.hidden)endStunt();else{update();render()}})
+document.addEventListener('visibilitychange',()=>{if(document.hidden){tipAt=0;endStunt()}else{update();render()}})
 soundIcon();update();render()
+let eggBorn=egg()?pet.born:null
 setInterval(()=>{
  frame++
  if(document.hidden)return
- if(wasEgg&&!egg())beep([392,523,659,784])
- wasEgg=egg()
- if(frame%4===0||wasEgg){update();render()}else draw()
+ if(egg())eggBorn=pet.born
+ else if(eggBorn!==null){
+  if(eggBorn===pet.born)pet.grewFrom='egg'
+  eggBorn=null
+ }
+ if(frame%4===0||egg()){update();render()}else draw()
+ if(pet.grewFrom)tryGrowth()
 },250)

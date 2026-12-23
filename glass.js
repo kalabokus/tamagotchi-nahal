@@ -50,7 +50,7 @@ export function drawGlass(el,phase,elapsed,form,mask,cursor){
   if(done&&(!(mask&(1<<i))||x<tip*165-8))continue
   const age=pouring?elapsed-i*295-330:3000
   if(age<0)continue
-  const run=Math.min(11,round(2+age/210))
+  const run=Math.min(11,height-y-7,round(2+age/210))
   c.save();c.translate(x,y)
   c.globalAlpha=.87
   const base='#ea991c',mid='#ffcb1e',light='#fff9ab'
