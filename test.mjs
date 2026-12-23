@@ -1,0 +1,91 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {create,needs,tick,act,finishGame,minute,day,stage} from './public/engine.js'
+const fresh=()=>create('Жмых',0)
+const pass=(s,m)=>tick(s,s.last+m*minute)
+test('Сытость, отказ от добавки и независимость питомцев',()=>{
+ const a=fresh(),b=fresh()
+ act(a,'meal');assert.equal(a.food,100);assert.equal(act(a,'meal').mode,'mad');assert.equal(b.food,66)
+})
+test('Каждый четвёртый торт требует двух доз',()=>{
+ const s=fresh()
+ for(let i=0;i<4;i++)act(s,'cake')
+ assert.equal(s.sick,2);act(s,'med');assert.equal(s.sick,1);act(s,'med');assert.equal(s.sick,0)
+})
+test('Каприз, дисциплина, уборка',()=>{
+ const s=fresh()
+ pass(s,12);assert.deepEqual(needs(s),['teach'])
+ assert.equal(act(s,'game').mode,'mad');assert.equal(act(s,'meal').mode,'mad')
+ act(s,'teach');assert.equal(s.manners,40);assert.ok(act(s,'game').play)
+ pass(s,25);assert.equal(s.poop,1);act(s,'clean');assert.equal(s.poop,0)
+})
+test('Победа от трёх попаданий, игра отнимает силы',()=>{
+ const s=fresh();finishGame(s,2);assert.equal(s.wins,0);finishGame(s,3);assert.equal(s.wins,1);assert.equal(s.energy,74)
+})
+test('Отдых в темноте, пробуждение и самостоятельное засыпание',()=>{
+ const s=fresh();s.energy=70;act(s,'light');pass(s,46);assert.equal(s.dark,false);assert.equal(s.energy,100);pass(s,4);assert.ok(s.energy<100)
+ s.energy=0;pass(s,1);assert.equal(s.sleep,true);act(s,'light');assert.equal(s.dark,true);act(s,'light');assert.equal(s.sleep,false)
+})
+test('Перезагрузка и фоновый ход времени дают одинаковый результат',()=>{
+ const s=fresh(),b=JSON.parse(JSON.stringify(s))
+ for(let i=0;i<960;i++)pass(s,1)
+ pass(b,960);assert.deepEqual(s,b)
+ tick(s,s.last-50000);assert.deepEqual(s,b)
+ pass(s,day*3);assert.equal(s.dead,true)
+})
+test('Все семь вариантов взросления достижимы',()=>{
+ const forms=new Set()
+ for(const props of [{mistakes:10},{mistakes:5},{manners:80,wins:4},{manners:80},{sweets:6},{wins:3},{}]){
+  const s=Object.assign(fresh(),props,{age:day*3-1})
+  pass(s,1);assert.ok(s.form);forms.add(stage(s))
+ }
+ assert.equal(forms.size,7)
+})
+
+import {tricks,misbehave} from './public/engine.js'
+test('Пакости, последствия и совместимость со старым сохранением',()=>{
+ const s=fresh()
+ for(const id of Object.keys(tricks)){
+  const p=JSON.parse(JSON.stringify(s))
+  misbehave(p,id,false)
+  assert.equal(p.tricks,1)
+  assert.equal(p.joy,98);assert.equal(p.manners,15)
+  if(id==='sausage'){assert.equal(p.food,91);assert.equal(p.weight,6)}
+  else{
+   assert.ok(needs(p).includes('clean'))
+   assert.equal(p.mess,id);act(p,'clean')
+   assert.equal(p.mess,null);assert.ok(!needs(p).includes('clean'))
+  }
+ }
+})
+test('Если поймать за лапу, сосиска останется на столе',()=>{
+ const s=fresh();misbehave(s,'sausage',true)
+ assert.equal(s.caught,1);assert.equal(s.manners,28);assert.equal(s.food,66)
+ s.sleep=true;assert.equal(misbehave(s,'cup',false),null)
+ s.sleep=false;s.sick=1;assert.equal(misbehave(s,'cup',false),null)
+ assert.equal(s.tricks,undefined)
+})
+
+import {replyToDemand} from './public/engine.js'
+test('Кто уберёт осколки, решает игрок',()=>{
+ const s=fresh();s.mess='cup'
+ replyToDemand(s,'blame',true);assert.equal(s.mess,'cup')
+ replyToDemand(s,'blame',false);assert.equal(s.mess,null)
+ assert.equal(s.gaveIn,1);assert.equal(s.stoodFirm,1)
+})
+test('Хозяин может свергнуть кота, даже если тот капризничает',()=>{
+ const s=fresh()
+ replyToDemand(s,'boss',true);assert.equal(s.boss,true)
+ s.brat=true;act(s,'teach');assert.equal(s.boss,false);assert.equal(s.brat,false)
+})
+test('Чаевые идут в общий счёт сладкого',()=>{
+ const s=fresh();s.sweets=3
+ replyToDemand(s,'tip',false);assert.equal(s.sweets,3)
+ replyToDemand(s,'tip',true);assert.equal(s.sweets,4);assert.equal(s.sick,2)
+})
+test('Кубок можно отдать только с согласия победителя',()=>{
+ const s=fresh();finishGame(s,4)
+ replyToDemand(s,'cheat',false);assert.equal(s.wins,1)
+ replyToDemand(s,'cheat',true);assert.equal(s.wins,0);assert.equal(s.stolen,1)
+ assert.equal(replyToDemand(s,'cheat',true),null)
+})

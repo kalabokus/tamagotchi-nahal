@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fdbbb2">
+<title>Тамагочи Нахал</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="pixel.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<header>
+ <button id="sound" aria-label="Выключить звук"></button>
+ <button id="help" data-icon="help" aria-label="Как играть"></button>
+</header>
+<main>
+ <h1 aria-label="Тамагочи Нахал"><canvas id="logo" width="116" height="32"></canvas></h1>
+ <section class="device" aria-label="Тамагочи">
+  <div class="screen">
+   <div class="hud">
+    <button id="profile" title="Имя и выбор питомца"><b></b><span data-icon="pencil"></span></button>
+    <div class="time"><span data-icon="clock"></span><time></time></div>
+   </div>
+   <div class="stage">
+    <div class="speech" aria-live="polite"></div>
+    <button id="pet" aria-label="Погладить питомца"><canvas width="58" height="40"></canvas></button>
+    <i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i><i class="spark s4"></i>
+    <div id="prop"></div>
+   </div>
+   <div id="trickStage" hidden>
+    <div id="taunt" aria-live="polite"></div>
+    <canvas id="scene" width="104" height="43"></canvas>
+    <div id="verdict">
+     <button id="catchIt">Лапы прочь!</button>
+     <button id="allowIt">Давай!</button>
+    </div>
+    <div id="countdown"><i></i></div>
+   </div>
+   <div class="meters"></div>
+  </div>
+  <nav aria-label="Уход за питомцем"></nav>
+  <div class="bottom"><i></i><div class="speaker"></div><i></i></div>
+ </section>
+</main>
+<dialog aria-labelledby="heading"><div class="box"><button id="close" aria-label="Закрыть" data-icon="cross"></button><h2 id="heading"></h2><div id="content"></div></div></dialog>
+<div id="warning" role="alert" hidden>Браузер не даёт сохранить игру. При обновлении или закрытии страницы прогресс пропадёт.</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
