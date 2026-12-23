@@ -167,3 +167,59 @@ test('Кот сам матерится с первой фразы, не дожи
  assert.equal(s.stoodFirm,undefined)
  assert.equal(replyToDemand(s,'swear',true),curses[0])
 })
+
+import {temper,trickPlan} from './public/engine.js'
+test('Выговор за каприз зависит от характера до прибавки воспитания',()=>{
+ for(const [manners,personality,dispute,line] of [
+  [0,'wild','swear',/нахуй/],[29,'wild','swear',/нахуй/],
+  [30,'sassy','mimic',/Фу, нельзя/],[69,'sassy','mimic',/Фу, нельзя/],
+  [70,'polite',undefined,/Прости/],[100,'polite',undefined,/Прости/]
+ ]){
+  const s={...fresh(),manners,brat:true}
+  assert.equal(temper(s),personality)
+  const a=act(s,'teach')
+  assert.match(a.text,line)
+  assert.equal(a.dispute,dispute)
+  assert.equal(s.manners,Math.min(manners+20,100))
+  assert.equal(s.brat,false)
+ }
+})
+test('Незаслуженный выговор снижает настроение, грубые ответы чередуются и сохраняются',()=>{
+ const s=fresh(),a=act(s,'teach')
+ assert.match(a.text,/нахуй/)
+ assert.equal(s.joy,77)
+ assert.equal(s.manners,20)
+ assert.notEqual(act(JSON.parse(JSON.stringify(s)),'teach').text,a.text)
+ const polite={...fresh(),manners:80}
+ const response=act(polite,'teach')
+ assert.match(response.text,/А за что/)
+ assert.equal(response.dispute,undefined)
+ assert.equal(polite.joy,77)
+})
+test('Характер меняет первую реплику и реакцию на отказ во всех сценках',()=>{
+ const levels=[20,50,80]
+ for(const id of [...Object.keys(tricks),...Object.keys(demands)]){
+  const plans=new Set(),answers=new Set()
+  for(const manners of levels){
+   const s={...fresh(),manners,wins:1}
+   plans.add(tricks[id]?trickPlan(s,id):openingLine(s,id,true))
+   answers.add(tricks[id]?misbehave(s,id,true).text:replyToDemand(s,id,false))
+   assert.equal(s.manners,manners+8)
+  }
+  assert.equal(plans.size,3,id)
+  assert.equal(answers.size,3,id)
+ }
+})
+test('Мат без запроса звучит только у невоспитанного кота с включёнными выходками',()=>{
+ for(const opts of [{manners:30},{manners:70},{manners:100},{auto:false}]){
+  const s={...fresh(),...opts}
+  const unsolicited=[act(s,'teach').text]
+  for(const id of Object.keys(demands)){
+   const p={...s,wins:1}
+   unsolicited.push(openingLine(p,id,true),replyToDemand(p,id,false))
+  }
+  for(const id of Object.keys(tricks))unsolicited.push(trickPlan(s,id),misbehave({...s},id,true).text)
+  assert.doesNotMatch(unsolicited.join(' '),/бля|нахуй|заеб|охуе/i)
+  assert.equal(replyToDemand(s,'swear',true),curses[0])
+ }
+})

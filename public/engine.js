@@ -85,15 +85,7 @@ export function act(s,key,rand=Math.random){
  }
  if(s.sleep)return reply('sleep',s.dark?'Тс-с. Я занят сном.':'Выключи свет! Мне глаза режет!')
  if(key==='pet')return reply('happy','Руки помыл, надеюсь?','Ладно, ещё разок можно.','Эй! Я тебе не кнопка.','Мур. Это между нами.')
- if(key==='teach'){
-  if(s.boss){
-   s.boss=s.brat=false;s.manners=clamp(s.manners+8)
-   return no('Ладно. Понижаю себя до кота.')
-  }
-  if(!s.brat){s.joy=clamp(s.joy-6);return no('А я-то что сделал?!','Воспитай лучше себя.')}
-  s.brat=false;s.manners=clamp(s.manners+20)
-  return reply('mad','Всё, понял. Но это не точно.','Ладно, покричал — и хватит.')
- }
+ if(key==='teach')return scold(s)
  if(s.sick)return reply('sick','Лечи меня! Мне ещё рано на тот свет!')
  if(s.brat)return no(key==='game'?'Не играю! Вот такой я.':'Не буду! И что ты сделаешь?')
  if(key==='meal'){
@@ -133,20 +125,92 @@ export function phrase(s){
  return chatter[s.age%chatter.length]
 }
 
+export function temper(s){
+ return s.manners<30?'wild':s.manners<70?'sassy':'polite'
+}
+export const temperNames={wild:'Без тормозов',sassy:'Задира',polite:'Джентльмен'}
+
+// Disabling automatic antics also silences unsolicited profanity.
+function tone(s){
+ const t=temper(s)
+ return t==='wild'&&s.auto===false?'sassy':t
+}
+function scold(s){
+ const t=tone(s),justified=s.brat
+ if(s.boss){
+  s.boss=s.brat=false;s.manners=clamp(s.manners+8)
+  return {mode:'mad',text:t==='wild'?'Да пошёл ты со своей должностью!':t==='polite'?'Сдаю полномочия. Корону можно оставить?':'Ладно. Понижаю себя до кота.'}
+ }
+ if(justified){s.brat=false;s.manners=clamp(s.manners+20)}
+ else s.joy=clamp(s.joy-6)
+ if(t==='polite')return justified?
+  {mode:'happy',text:'Прости, я просто хотел, чтобы ты подошёл.'}:
+  {mode:'mad',text:'А за что? Я даже лапы со стола убрал.'}
+ if(s.auto===false||s.sick)return {mode:'mad',text:justified?'Ладно, покричал — и хватит.':'А я-то что сделал?!'}
+ const lines=t==='wild'?[
+  justified?'Да иди ты нахуй! Я ещё не доорал.':'Иди нахуй. Я вообще-то тихо сидел!',
+  'Ну давай, повоспитывай меня. Я пока посру.',
+  'Ещё раз скажешь «нельзя» — нассу в тапки.',
+  'Да заебал ты со своими манерами. Мяу, блядь!'
+ ]:[
+  '«Фу, нельзя!» У меня уже получается как у тебя?',
+  'Подожди, я лягу на другое ухо. Это уже устало.',
+  'Ты пока поругай. Я к концу подойду.'
+ ]
+ const count=t==='wild'?'backtalk':'lectures'
+ const text=lines[(s[count]||0)%lines.length]
+ s[count]=(s[count]||0)+1
+ return {mode:'mad',dispute:t==='wild'?'swear':'mimic',text}
+}
+
 export const tricks={
  cup:{title:'Сбросить кружку',hint:'Останутся осколки',plan:'А она отскочит?',mess:'Осколки',lines:['Она сама спрыгнула.','Гравитация работает. Неси следующую!','Зато ручка целая. Вон лежит.'],caught:'Да я пыль с неё сдувал!'},
  sofa:{title:'Разодрать диван',hint:'Набивка полетит во все стороны',plan:'А что у дивана внутри?',mess:'Клочья',lines:['Теперь это вельвет.','Твой диван мешал моим когтям.','Я нашёл облако в диване!'],caught:'Этот диван первый начал.'},
  sausage:{title:'Стащить сосиску',hint:'Сытость +25',plan:'Это ты мне оставил?',lines:['Какая сосиска? Нет улик.','Мы же делимся. Ну, ты со мной.','А тебе я оставил тарелку.'],caught:'Ладно. Сам ешь свою резину.'},
  gas:{title:'Испортить воздух',hint:'Придётся открыть окно',plan:'Слышишь тишину?',mess:'Запашок',lines:['Это ты. Я свидетель.','Зацени мой новый парфюм.','Теперь это твоя проблема.'],caught:'Ладно, подожду под одеялом.'}
 }
+// The usual lines live on the trick or demand. At either extreme the cat
+// has a different way of asking and of taking no for an answer.
+const attitudes={
+ wild:{
+  cup:{ask:'Смотри, как твоя кружка летает!',no:'Бля. А я уже на замахе был!'},
+  sofa:{ask:'Сейчас я этому дивану жопу надеру.',no:'Убрал когти. А ты убери свой зад с дивана.'},
+  sausage:{ask:'Твою сосиску я съем. Ты плёнку дожуй.',no:'Да подавись ты своей сосиской!'},
+  gas:{ask:'Дыши глубже. Второго вдоха не будет.',no:'Да иди ты нахуй. Я теперь лопну!'},
+  mark:{ask:'Я нассал, ты вытирай. Чего замер?',no:'Да блядь, вытираю уже!'},
+  swear:{no:'Блядь, да я же шёпотом!'},
+  blame:{ask:'Ты какого хрена ставишь кружки под лапу?!',no:'Да уберу я, блядь! Принеси следующую.'},
+  tip:{ask:'Где мой торт? Или мне на стол насрать?',no:'Жмот. Я тебе в чай плюну.'},
+  boss:{ask:'Сел! Лапу дал! Кто тут, блядь, хозяин?',no:'На лапу. Средний коготь видишь?'},
+  mimic:{ask:'«Низзя-я!» Охуеть, как страшно!',no:'Сам в угол иди. И подумай над поведением.'},
+  cheat:{ask:'Я тут судья, блядь. Кубок мне!',no:'Да забирай. Я туда уже нассал.'}
+ },
+ polite:{
+  cup:{ask:'Можно я её чуть-чуть пододвину?',no:'Отхожу. Обе лапы на виду.'},
+  sofa:{ask:'А если я только одну ниточку потяну?',no:'Понял. Когтеточка вон там.'},
+  sausage:{ask:'Ты ведь оставишь мне кончик?',no:'Хорошо. Просто понюхаю.'},
+  gas:{ask:'Ты не мог бы приоткрыть окно?',no:'Потерплю. Из вежливости.'},
+  mark:{ask:'Кажется, я перестарался. Дашь тряпку?',no:'Прости. Сейчас всё вытру.'},
+  swear:{ask:'Ёлки-палки! Прости за мой французский.',no:'Виноват. Дальше только «мяу».'},
+  blame:{ask:'Я разбил кружку. Давай считать, что мы оба виноваты?',no:'Прости. Сейчас подмету.'},
+  tip:{ask:'А чаевые у вас принято оставлять тортом?',no:'Справедливо. Сладкое подождёт.'},
+  boss:{ask:'Будь добр, дай лапу. Для порядка.',no:'Изволь. Даже когти убрал.'},
+  mimic:{ask:'«Так нельзя!» Похоже? Я репетирую.',no:'Извини. Увлёкся.'},
+  cheat:{ask:'Можно я запишу твою победу на себя? Для резюме.',no:'Конечно, кубок твой. Поздравляю!'}
+ }
+}
+export function trickPlan(s,id){
+ return attitudes[tone(s)]?.[id].ask||tricks[id].plan
+}
 export function misbehave(s,id,caught,rand=Math.random){
  const trick=tricks[id]
  if(!trick||s.dead||s.sleep||s.sick)return null
  if(caught){
+  const text=attitudes[tone(s)]?.[id].no||trick.caught
   s.caught=(s.caught||0)+1
   s.manners=clamp(s.manners+8)
   s.brat=false
-  return {mode:'mad',text:trick.caught}
+  return {mode:'mad',text}
  }
  s.tricks=(s.tricks||0)+1
  s.manners=clamp(s.manners-5)
@@ -216,7 +280,10 @@ export function nextPrank(s,rand=Math.random){
  // Keep a separate rotation per pet. Never overwrite an unfinished cleanup.
  let seen=s.prankCycle||[]
  let pool=available.filter(id=>!seen.includes(id))
- if(!seen.length)pool=pool.filter(id=>id==='mark'||id==='swear')
+ if(!seen.length){
+  if(temper(s)==='wild')pool=pool.filter(id=>id==='mark'||id==='swear')
+  if(temper(s)==='polite')pool=pool.filter(id=>['tip','sausage','mimic','boss'].includes(id))
+ }
  if(!pool.length){
   pool=available.filter(id=>id!==seen.at(-1))
   seen=[]
@@ -231,17 +298,25 @@ function swear(s){
  return line
 }
 export function openingLine(s,id,spontaneous){
- if(spontaneous){
-  if(id==='swear')return swear(s)
-  if(id==='tip')return 'Я тут лежу, украшаю квартиру. Где мои чаевые?'
-  if(id==='cheat')return 'Помнишь свой кубок? Я пересчитал очки. Гони сюда!'
+ if(id==='swear'&&!spontaneous)return grumbles[(s.rants||0)%grumbles.length]
+ const t=tone(s)
+ if(id==='swear'&&t==='wild')return swear(s)
+ const line=attitudes[t]?.[id].ask
+ if(line)return line
+ if(id==='swear'){
+  const grumble=grumbles[(s.gripes||0)%grumbles.length]
+  s.gripes=(s.gripes||0)+1
+  return grumble
  }
- return id==='swear'?grumbles[(s.rants||0)%grumbles.length]:demands[id].line
+ if(spontaneous&&id==='tip')return 'Я тут лежу, украшаю квартиру. Где мои чаевые?'
+ if(spontaneous&&id==='cheat')return 'Помнишь свой кубок? Я пересчитал очки. Гони сюда!'
+ return demands[id].line
 }
 export function replyToDemand(s,id,yielded){
  const d=demands[id]
  if(!d||s.dead||s.sleep||s.sick)return null
  if(id==='cheat'&&!s.wins)return null
+ const refusal=attitudes[tone(s)]?.[id].no||d.no
  if(id==='mark')s.wet=0
  if(id==='swear')s.rants=(s.rants||0)+1
  if(yielded){
@@ -261,5 +336,5 @@ export function replyToDemand(s,id,yielded){
   if(id==='blame'&&s.mess==='cup')s.mess=null
  }
  if(id==='swear'&&yielded)return swear(s)
- return yielded?d.yes:d.no
+ return yielded?d.yes:refusal
 }

@@ -46,7 +46,9 @@ nav{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));margin:23px 0 0;g
 .key canvas{width:40px}
 @media(hover:hover){header button:hover,.key:hover,.choice:hover,.submit:hover{background:#fffdf1;translate:0 -3px}#profile:hover,#pet:hover{filter:brightness(1.11)}}
 .key:active,header button:active,.choice:active,.submit:active{translate:0 4px;box-shadow:inset 0 -2px #efc680}
-.key.alert:after{content:"!";position:absolute;right:-7px;top:-10px;border:2px solid var(--ink);background:#ff617b;width:21px;border-radius:50%;color:white}
+.key.alert:after,.guide .notice{border:2px solid var(--ink);background:#ff617b;width:21px;border-radius:50%;color:white}
+.key.alert:after{content:"!";position:absolute;right:-7px;top:-10px}
+.guide .notice{display:inline-block;text-align:center;line-height:17px;font-size:15px;vertical-align:1px}
 .bottom{height:51px;padding:0 0 6px}
 .bottom>i{background:#9872c9;border:2px solid #553970;width:14px;height:14px;border-radius:50%;box-shadow:0 2px #dbbdff;position:relative}
 .bottom>i:before{position:absolute;content:"";width:8px;height:2px;background:#553970;top:4px;left:1px;rotate:-45deg}
@@ -166,3 +168,10 @@ nav{margin:16px auto 0;grid-template-columns:repeat(8,1fr);gap:12px 7px}.key{hei
  .box:has(.trick-list) p.small{margin:8px 0 3px}
  #trickStage.wet #verdict button{padding-inline:6px}
 }
+.guide .temper{background:#e8d8ff;border:2px solid var(--ink);border-radius:10px;padding:8px 10px;margin-bottom:12px;font-size:17px;font-weight:850;text-align:center}
+.guide details{border-top:2px dashed #67396438}
+.guide summary{cursor:pointer;padding:12px 0;font-weight:850;line-height:1.28}
+.guide summary::marker{color:#7441a8}
+.guide summary:focus-visible{outline:2px dashed #7441a8}
+#content .guide summary+p{margin-top:0}
+@media(max-width:430px){#content .guide,.guide .temper{font-size:16px}}
