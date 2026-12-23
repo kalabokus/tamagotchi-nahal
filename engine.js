@@ -1,0 +1,203 @@
+export const minute=60000,day=24*60
+export const forms=['Малыш','Сэр Нахал','Котофлот','Диванный бандит','Ночной тыгыдык','Барон Сосиска','Граф Порядок','Уличный босс']
+export function create(name='Жмых',now=Date.now()){
+ return {name,born:now,last:now,age:0,weight:5,food:66,joy:83,energy:92,manners:20,poop:0,due:37,
+  sick:0,sleep:false,dark:false,brat:false,callIn:12,neglect:0,mistakes:0,sweets:0,form:0,wins:0,dead:false}
+}
+export const clamp=n=>Math.min(100,Math.max(0,n))
+export const stage=s=>s.dead?'Призрак':s.form?forms[s.form]:s.age>=day?'Подросток':s.age>=60?'Котёнок':'Малыш'
+export function needs(s){
+ if(s.dead)return ['status']
+ const a=[]
+ if(s.sick)a.push('med')
+ if(s.poop||s.mess)a.push('clean')
+ if(s.sleep){if(!s.dark)a.push('light');return a}
+ if(s.brat)a.push('teach')
+ if(s.energy<20)a.push('light')
+ if(s.food<27)a.push('food')
+ if(s.joy<27)a.push('game')
+ return a
+}
+function evolve(s){
+ if(s.mistakes>=10)return 7
+ if(s.mistakes>=5)return 3
+ if(s.manners>=80&&s.wins>=4)return 1
+ if(s.manners>=80)return 6
+ if(s.sweets>=6)return 5
+ if(s.wins>=3)return 2
+ return 4
+}
+export function tick(s,now=Date.now()){
+ const minutes=Math.floor((now-s.last)/minute)
+ if(minutes<=0||s.dead)return false
+ for(let i=0;i<minutes&&!s.dead;i++){
+  s.last+=minute;s.age++
+  s.food=clamp(s.food-(s.sleep ? .05 : .18))
+  s.joy=clamp(s.joy-(s.sleep ? .03 : .12)-s.poop*.05)
+  s.energy=clamp(s.energy+(s.sleep?(s.dark ? .66 : .09):-.115))
+  if(s.energy===0&&!s.sleep){s.sleep=true;s.brat=false}
+  if(s.sleep&&s.energy>=100){s.sleep=s.dark=false}
+  if(!s.sleep&&--s.due<=0){s.poop=Math.min(3,s.poop+1);s.due=148}
+  if(!s.sleep&&!s.brat&&--s.callIn<=0){
+   s.callIn=90+Math.floor(s.manners*1.6)
+   if(!needs(s).length)s.brat=true
+  }
+  if(s.brat&&s.callIn>0&&s.age%60===0){s.brat=false;s.manners=clamp(s.manners-10);s.mistakes++}
+  if(s.poop>=2||s.food===0||s.joy===0||s.sick){
+   s.neglect++
+   if(s.neglect%90===0)s.mistakes++
+   if(s.neglect>=60&&!s.sick)s.sick=2
+   if(s.neglect>=day*2){s.dead=true;s.sleep=s.dark=false}
+  }else s.neglect=0
+  if(s.age===60||s.age===day){s.weight+=3}
+  if(s.age===day*3)s.form=evolve(s)
+  if(s.age>=day*30)s.dead=true
+ }
+ return true
+}
+export function act(s,key,rand=Math.random){
+ const reply=(mode,...lines)=>({mode,text:lines[Math.floor(rand()*lines.length)]})
+ const no=(...lines)=>reply('mad',...lines)
+ if(s.dead)return reply('gone','Я теперь легенда. Загляни в «Статус»!')
+ if(key==='light'){
+  if(s.dark){s.dark=false;s.sleep=false;s.energy=Math.max(2,s.energy);return no('Разбудил? Теперь развлекай!','Я ещё даже сон не досмотрел!')}
+  s.dark=s.sleep=true;s.brat=false
+  return reply('sleep','Храпеть буду я. Ты потерпишь.','Будить только к ужину.')
+ }
+ if(key==='clean'){
+  if(s.mess){
+   const lines={cup:'Ещё шесть кружек в шкафу.',sofa:'Собрал набивку? Запихни её обратно в диван.',gas:'Закрой окно, я старался!'}
+   const text=lines[s.mess]
+   s.mess=null;s.poop=0
+   return reply('happy',text)
+  }
+  if(!s.poop)return no('Провёл лапой по полу. Перемывай!','Блестит! Аж противно.')
+  s.poop=0;s.joy=clamp(s.joy+8)
+  return reply('happy','Моё искусство! Ты всё смыл!','А в углу кто убирать будет?')
+ }
+ if(key==='med'){
+  if(!s.sick)return no('Я здоров. Сам это пей!','От нахальства таблеток нет.')
+  s.sick--
+  if(s.sick)return reply('sick','Гадость! Давай ещё одну дозу.')
+  s.neglect=0
+  return reply('happy','Я выжил. Вопреки лечению!')
+ }
+ if(s.sleep)return reply('sleep',s.dark?'Тс-с. Я занят сном.':'Выключи свет! Мне глаза режет!')
+ if(key==='pet')return reply('happy','Руки помыл, надеюсь?','Ладно, ещё разок можно.','Эй! Я тебе не кнопка.','Мур. Это между нами.')
+ if(key==='teach'){
+  if(s.boss){
+   s.boss=s.brat=false;s.manners=clamp(s.manners+8)
+   return no('Ладно. Понижаю себя до кота.')
+  }
+  if(!s.brat){s.joy=clamp(s.joy-6);return no('А я-то что сделал?!','Воспитай лучше себя.')}
+  s.brat=false;s.manners=clamp(s.manners+20)
+  return reply('mad','Всё, понял. Но это не точно.','Ладно, покричал — и хватит.')
+ }
+ if(s.sick)return reply('sick','Лечи меня! Мне ещё рано на тот свет!')
+ if(s.brat)return no(key==='game'?'Не играю! Вот такой я.':'Не буду! И что ты сделаешь?')
+ if(key==='meal'){
+  if(s.food>=98)return no('Куда ещё? В карман?','Я сыт. Оставь себе.')
+  s.food=clamp(s.food+34);s.weight++;s.due=Math.min(20,s.due)
+  return reply('eat','Тарелку забери. И поклонись.','Вкусно. Но мало.','Сойдёт. На чай не оставлю.')
+ }
+ if(key==='cake'){
+  s.sweets++;s.weight+=2;s.joy=clamp(s.joy+22);s.food=clamp(s.food+8)
+  if(s.sweets%4===0){s.sick=2;return reply('sick','Живот болит. Это ты виноват!')}
+  return reply('eat','А где вторая половина?','Подкуп засчитан.','Вот так бы сразу!')
+ }
+ if(key==='game'){
+  if(s.energy<10)return no('Нет сил тебя обыгрывать.')
+  return {play:true}
+ }
+}
+export function finishGame(s,score){
+ if(score>=3)s.wins++
+ s.joy=clamp(s.joy+score*7+2);s.energy=clamp(s.energy-9);s.weight=Math.max(3,s.weight-1)
+ return score>=3?'Просто я тебе поддался.':'Угадать мои мысли? Ха!'
+}
+export function phrase(s){
+ if(s.dead)return 'Я стал легендой. Загляни в «Статус»!'
+ if(s.sick)return 'Мне плохо. Где лекарство?'
+ if(s.sleep)return s.dark?'Хр-р-р… ещё пять минуточек.':'Эй, выключи свет!'
+ if(s.brat)return 'Эй! Я ещё не разрешал уходить.'
+ if(s.mess)return {cup:'Осторожно, осколки. Веник там.',sofa:'Набивку собери. Я утомился.',gas:'Открой окно. Или не дыши.'}[s.mess]
+ if(s.poop)return 'Я тут кое-что оставил. Убери.'
+ if(s.energy<20)return 'Потуши свет. Я выдохся.'
+ if(s.food<27)return 'Голодный я! Шевелись!'
+ if(s.joy<27)return 'Скука. Развлекай меня!'
+ if(s.boss)return 'Я шеф. Неси обед, стажёр.'
+ const chatter=['Ты у меня на испытательном сроке.','Сядь на пол. Кресло я занял.','Хочешь меня погладить? В очередь!','Зевать будешь в свой выходной.','Мне самому за собой убирать?','Я тебе разрешал обращаться ко мне на «ты»?']
+ if(s.food<75&&s.age%3===0)return 'Ну и где моя еда?'
+ return chatter[s.age%chatter.length]
+}
+
+export const tricks={
+ cup:{title:'Сбросить кружку',hint:'Останутся осколки',plan:'А она отскочит?',mess:'Осколки',lines:['Она сама спрыгнула.','Гравитация работает. Неси следующую!','Зато ручка целая. Вон лежит.'],caught:'Да я пыль с неё сдувал!'},
+ sofa:{title:'Разодрать диван',hint:'Набивка полетит во все стороны',plan:'А что у дивана внутри?',mess:'Клочья',lines:['Теперь это вельвет.','Твой диван мешал моим когтям.','Я нашёл облако в диване!'],caught:'Этот диван первый начал.'},
+ sausage:{title:'Стащить сосиску',hint:'Сытость +25',plan:'Это ты мне оставил?',lines:['Какая сосиска? Нет улик.','Мы же делимся. Ну, ты со мной.','А тебе я оставил тарелку.'],caught:'Ладно. Сам ешь свою резину.'},
+ gas:{title:'Испортить воздух',hint:'Придётся открыть окно',plan:'Слышишь тишину?',mess:'Запашок',lines:['Это ты. Я свидетель.','Зацени мой новый парфюм.','Теперь это твоя проблема.'],caught:'Ладно, подожду под одеялом.'}
+}
+export function misbehave(s,id,caught,rand=Math.random){
+ const trick=tricks[id]
+ if(!trick||s.dead||s.sleep||s.sick)return null
+ if(caught){
+  s.caught=(s.caught||0)+1
+  s.manners=clamp(s.manners+8)
+  s.brat=false
+  return {mode:'mad',text:trick.caught}
+ }
+ s.tricks=(s.tricks||0)+1
+ s.manners=clamp(s.manners-5)
+ s.joy=clamp(s.joy+15)
+ s.energy=clamp(s.energy-3)
+ if(id==='sausage'){
+  s.food=clamp(s.food+25);s.weight++;s.due=Math.min(15,s.due)
+ }else s.mess=id
+ return {mode:'happy',text:trick.lines[Math.floor(rand()*trick.lines.length)]}
+}
+
+// Both replies belong to the player. A demand never changes the game
+// until the player has answered, except for the broken cup in the intro.
+export const demands={
+ blame:{title:'Обвинить тебя',pic:'cup',hint:'Кружку-то разбил кот!',
+  line:'Я разбил кружку. Зачем ты её туда поставил? Извиняйся!',
+  refuse:'Сам убирай!',accept:'Прости, босс',
+  no:'Ладно, подмету. Но веник держи ты.',yes:'Прощаю. А теперь собирай осколки.'},
+ tip:{title:'Взять чаевые',pic:'cake',hint:'За свой же обед',
+  line:'Я всё доел. А где мои чаевые? Давай торт!',
+  refuse:'А посуду кто моет?',accept:'Держи торт',
+  no:'Ставлю единицу за обслуживание.',yes:'Неси жалобную книгу. Торт я ждал целую вечность!'},
+ boss:{title:'Дрессировать',pic:'crown',hint:'Угадай кого!',
+  line:'Сидеть! Теперь дай лапу. Не мою. Свою.',
+  refuse:'Сам дай лапу',accept:'Дать лапу',
+  no:'На. Только другим котам ни слова!',yes:'Умница! Теперь ты у меня на побегушках.'},
+ mimic:{title:'Передразнить',pic:'tongue',hint:'В ответ на выговор',
+  line:'«Фу-у, нельзя-я!» Смотри, я теперь ты. Бе-е-е!',
+  refuse:'В угол!',accept:'Ну-ка, ещё раз!',
+  no:'Я и из угла тебя передразню! Бе-е-е!',yes:'«Кто тут хозяин?» Ой, не могу. Давай ещё!'},
+ cheat:{line:'Я меняю правила! Кто угадал меньше раз, тот и выиграл. Кубок сюда!',
+  refuse:'Верни кубок!',accept:'Забирай',
+  no:'Забирай. Всё равно я его уже облизал.',yes:'Так и запиши в протоколе. Я выиграл всухую!'}
+}
+export function replyToDemand(s,id,yielded){
+ const d=demands[id]
+ if(!d||s.dead||s.sleep||s.sick)return null
+ if(id==='cheat'&&!s.wins)return null
+ if(yielded){
+  s.gaveIn=(s.gaveIn||0)+1
+  s.manners=clamp(s.manners-6);s.joy=clamp(s.joy+12)
+  if(id==='tip'){
+   s.brat=false
+   const a=act(s,'cake')
+   if(a.mode==='sick')return 'Живот болит. Уволь кондитера и лечи меня!'
+  }
+  if(id==='boss')s.boss=true
+  if(id==='cheat'){s.wins--;s.stolen=(s.stolen||0)+1}
+ }else{
+  s.stoodFirm=(s.stoodFirm||0)+1
+  s.manners=clamp(s.manners+8)
+  s.brat=false;s.boss=false
+  if(id==='blame'&&s.mess==='cup')s.mess=null
+ }
+ return yielded?d.yes:d.no
+}
