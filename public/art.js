@@ -1,5 +1,5 @@
 const ink='#36223f',white='#fffdf0',gold='#ffcc42',pink='#ff7188'
-function kit(canvas,w,h){
+export function kit(canvas,w,h){
  canvas.width=w;canvas.height=h
  const c=canvas.getContext('2d')
  function r(x,y,a,b,color=ink){c.fillStyle=color;c.fillRect(x,y,a,b)}
@@ -49,6 +49,12 @@ export function icon(name,el=document.createElement('canvas')){
  const {r,o,path,stamp,c}=kit(el,20,20)
  const p={w:white,y:gold,p:pink,b:'#8bdcff',r:'#f65360',s:'#c4abc9',a:'#ff923c',g:'#82d158',v:'#a583ec',t:'#ab5782'}
  switch(name){
+ case 'mark':
+  stamp(2,0,['.......##.......','......#yy#......','......#yy#......','.....#yyyy#.....','....#yyyyyy#....','....#yyyyyy#....','...#yywyyyyy#...','..#yywyyyyyyy#..','..#ywwyyyyyyya#.','.#ywwyyyyyyyya#.','.#ywwyyyyyyyya#.','.#ywwyyyyyyyya#.','.#ywyyyyyyyyya#.','.#ywwyyyyyyyaa#.','..#yyyyyyyyaa#..','...#yyyyyyaa#...','....#aaaaaa#....','.....######.....'],p);break
+ case 'swear':
+  o(0,1,20,15,ink,2);o(1,2,18,13,p.r,2)
+  path([3,14,3,18,8,14],ink,2);path([4,13,4,17,8,13],p.r)
+  stamp(2,5,['.w.w..w.w.w..ww','wwwww..www...ww','.w.w..wwwww..ww','wwwww..www.....','.w.w..w.w.w..ww'],p);break
  case 'crown':
   stamp(0,1,['.........##.........','........#yy#........','.#......#yy#......#.','#y#....#yyyy#....#y#','#yy#...#yyyy#...#yy#','#yyy#.#yywwyy#.#yyy#','. #yyy#yywwwwyy#yyy#.','. #yyyyyyywwyyyyyyy#.','. #yywwyyyyyyyywwyy#.','..#yyyyy####yyyyy#..','..#yyyy#rwwr#yyyy#..','..#aaaa#rrrr#aaaa#..','..#aaaaa####aaaaa#..','..################..','..#ywyyyyyyyyyyya#..','..#aaaaaaaaaaaaaa#..','..################..'].map(s=>s.replace(' ','')),p);break
  case 'tongue':
@@ -139,7 +145,8 @@ export function character(canvas,mode='idle',frame=0,style=0){
  o(16,23,24,13,line,3);o(18,24,20,11,fur,2)
  o(22,28,12,7,gloss,2);r(24,31,8,4,fur)
  for(const x of [15,32]){
-  o(x,32,9,6,line,1);o(x+1,33,7,3,fur,1);r(x+2,34,2,1,gloss)
+  const lift=mode==='mark'&&x===15?4:0
+  o(x-lift,32-lift,9,6,line,1);o(x+1-lift,33-lift,7,3,fur,1);r(x+2-lift,34-lift,2,1,gloss)
  }
  for(const x of [14,35]){o(x,26,7,7,line,1);o(x+1,27,5,4,fur);r(x+1,28,1,2,gloss)}
  if(frame%4<2||sleep)c.translate(0,1)
@@ -210,7 +217,8 @@ export function character(canvas,mode='idle',frame=0,style=0){
 }
 
 // A small stage with the character and the objects drawn on independent layers.
-const props=new Map(),actor=document.createElement('canvas')
+const props=new Map()
+let actor
 export function scene(el,id,phase,elapsed,form){
  const {r,o,path,c}=kit(el,104,43)
  c.imageSmoothingEnabled=false
@@ -225,6 +233,7 @@ export function scene(el,id,phase,elapsed,form){
  const catX=id==='gas'?1:46
  const x=catX-(moving?px(Math.sin(progress*Math.PI)*6):0)
  const y=2-(caught&&elapsed<350?2:0)
+ actor??=document.createElement('canvas')
  character(actor,caught?'mad':progress>.66?id==='sausage'?'eat':'happy':'idle',frame>>1,form)
  c.drawImage(actor,x,y)
  const dark='#271932'
@@ -299,6 +308,7 @@ export function demandScene(el,id,phase,elapsed,form){
  const x=id==='mimic'?(no?46:23):40
  const y=2
  const pose=id==='mimic'?'idle':no?'mad':yes&&t>.6?id==='tip'?'eat':'happy':'idle'
+ actor??=document.createElement('canvas')
  character(actor,pose,frame,form)
  c.drawImage(actor,x,y)
  const dark='#271932'
@@ -308,7 +318,18 @@ export function demandScene(el,id,phase,elapsed,form){
   path([x+18,y+28,px+1,py+1],'#443758',4)
   o(px-1,py,8,7,dark);o(px,py+1,6,5,'#62496e');r(px+1,py+2,3,2,'#ffb0ac')
  }
- if(id==='mimic'){
+ if(id==='swear'){
+  if(no){
+   for(let j=0;j<4;j++){
+    const py=32-(frame+j*6)%26
+    o(15+j*6,py,7,7,'#5678ab',2);o(16+j*6,py+1,5,5,'#b3edff');r(17+j*6,py+2,2,1,white)
+   }
+  }else{
+   item('swear',yes?3:12,5+wave,yes?38:29)
+   if(wave){o(x+22,23,12,6,dark);r(x+25,26,6,2,pink);r(x+24,23,2,2,white)}
+   for(let i=0;i<3;i++)path([87,15+i*5,93+wave*3,11+i*9],'#de385a',2)
+  }
+ }else if(id==='mimic'){
   // He pulls faces and sticks out his tongue even after a scolding.
   const v=frame%4<2?1:0
   o(x+22,23+v,13,5,dark)

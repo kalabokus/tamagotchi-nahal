@@ -10,7 +10,7 @@ export function needs(s){
  if(s.dead)return ['status']
  const a=[]
  if(s.sick)a.push('med')
- if(s.poop||s.mess)a.push('clean')
+ if(s.poop||s.mess||s.wet)a.push('clean')
  if(s.sleep){if(!s.dark)a.push('light');return a}
  if(s.brat)a.push('teach')
  if(s.energy<20)a.push('light')
@@ -65,6 +65,7 @@ export function act(s,key,rand=Math.random){
   return reply('sleep','Храпеть буду я. Ты потерпишь.','Будить только к ужину.')
  }
  if(key==='clean'){
+  if(s.wet){s.wet=0;return reply('happy','О, я снова вижу прислугу!')}
   if(s.mess){
    const lines={cup:'Ещё шесть кружек в шкафу.',sofa:'Собрал набивку? Запихни её обратно в диван.',gas:'Закрой окно, я старался!'}
    const text=lines[s.mess]
@@ -119,6 +120,7 @@ export function phrase(s){
  if(s.dead)return 'Я стал легендой. Загляни в «Статус»!'
  if(s.sick)return 'Мне плохо. Где лекарство?'
  if(s.sleep)return s.dark?'Хр-р-р… ещё пять минуточек.':'Эй, выключи свет!'
+ if(s.wet)return 'Стекло в разводах. Где моя прислуга?'
  if(s.brat)return 'Эй! Я ещё не разрешал уходить.'
  if(s.mess)return {cup:'Осторожно, осколки. Веник там.',sofa:'Набивку собери. Я утомился.',gas:'Открой окно. Или не дыши.'}[s.mess]
  if(s.poop)return 'Я тут кое-что оставил. Убери.'
@@ -158,8 +160,26 @@ export function misbehave(s,id,caught,rand=Math.random){
 
 // Both replies belong to the player. A demand never changes the game
 // until the player has answered, except for the broken cup in the intro.
+export const grumbles=[
+ 'Да какого хрена ты тычешь в меня пальцем?!',
+ 'Хрен тебе, а не «мяу». Сам помяукай!',
+ 'Какого чёрта ты опять здесь? Я же сменил замки!',
+ 'Опять «кис-кис»? Да иди ты в баню!'
+]
+export const curses=[
+ 'Да заебало это «кис-кис»! У меня имя есть!',
+ 'Охуеть, мне ещё и «спасибо» сказать?',
+ 'Я тебе, блядь, кот или кнопка вызова лифта?!',
+ 'Иди нахуй. А на обратном пути купи корм.'
+]
 export const demands={
- blame:{title:'Обвинить тебя',pic:'cup',hint:'Кружку-то разбил кот!',
+ mark:{title:'Пометить экран',pic:'mark',hint:'Прямо на стекло',
+  line:'Экран мой. Проведи по каплям!',refuse:'Сам вытирай!',accept:'Вытереть',
+  no:'Ладно, вытру. Но тряпку стираешь ты.',yes:'Вот так. Теперь протри с той стороны.'},
+ swear:{title:'Выругаться',pic:'swear',hint:'Слово за слово…',
+  line:grumbles[0],refuse:'Следи за языком!',accept:'Ещё крепче!',
+  no:'А это я у тебя за рулём услышал!',yes:curses[0]},
+ blame:{title:'Обвинить тебя',pic:'cup',hint:'За мою кружку',
   line:'Я разбил кружку. Зачем ты её туда поставил? Извиняйся!',
   refuse:'Сам убирай!',accept:'Прости, босс',
   no:'Ладно, подмету. Но веник держи ты.',yes:'Прощаю. А теперь собирай осколки.'},
@@ -183,6 +203,8 @@ export function replyToDemand(s,id,yielded){
  const d=demands[id]
  if(!d||s.dead||s.sleep||s.sick)return null
  if(id==='cheat'&&!s.wins)return null
+ if(id==='mark')s.wet=0
+ if(id==='swear')s.rants=(s.rants||0)+1
  if(yielded){
   s.gaveIn=(s.gaveIn||0)+1
   s.manners=clamp(s.manners-6);s.joy=clamp(s.joy+12)
@@ -198,6 +220,11 @@ export function replyToDemand(s,id,yielded){
   s.manners=clamp(s.manners+8)
   s.brat=false;s.boss=false
   if(id==='blame'&&s.mess==='cup')s.mess=null
+ }
+ if(id==='swear'&&yielded){
+  const line=curses[(s.curses||0)%curses.length]
+  s.curses=(s.curses||0)+1
+  return line
  }
  return yielded?d.yes:d.no
 }

@@ -89,3 +89,32 @@ test('Кубок можно отдать только с согласия поб
  replyToDemand(s,'cheat',true);assert.equal(s.wins,0);assert.equal(s.stolen,1)
  assert.equal(replyToDemand(s,'cheat',true),null)
 })
+
+import {allSpots,spots,wipe,localPoint} from './public/glass.js'
+import {curses} from './public/engine.js'
+test('Влажное стекло сохраняется, уборка не затрагивает остальную комнату',()=>{
+ const s=Object.assign(fresh(),{wet:allSpots,mess:'cup'})
+ s.wet=wipe(s.wet,{x:2,y:13},{x:30,y:13})
+ assert.equal(s.wet,62)
+ const b=JSON.parse(JSON.stringify(s))
+ assert.ok(needs(b).includes('clean'))
+ replyToDemand(b,'mark',false)
+ assert.equal(b.wet,0);assert.equal(b.mess,'cup')
+ assert.equal(s.wet,62)
+})
+test('Каждое пятно можно убрать касанием или одним движением по нескольким',()=>{
+ let m=allSpots
+ for(const [x,y] of spots)m=wipe(m,{x,y},{x,y})
+ assert.equal(m,0)
+ m=wipe(allSpots,{x:0,y:13},{x:142,y:13})
+ assert.equal(wipe(m,{x:0,y:32},{x:142,y:32}),0)
+ const canvas={getBoundingClientRect:()=>({width:284,height:140,left:2,top:15})}
+ assert.deepEqual(localPoint(canvas,{clientX:34,clientY:63}),{x:16,y:13})
+})
+test('Крепкие реплики чередуются и требуют явного выбора',()=>{
+ const s=fresh()
+ const clean=replyToDemand(s,'swear',false)
+ assert.ok(!curses.includes(clean));assert.equal(s.curses,undefined)
+ for(const line of curses)assert.equal(replyToDemand(s,'swear',true),line)
+ assert.equal(replyToDemand(s,'swear',true),curses[0])
+})
