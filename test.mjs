@@ -223,3 +223,50 @@ test('Мат без запроса звучит только у невоспит
   assert.equal(replyToDemand(s,'swear',true),curses[0])
  }
 })
+
+import {appearance,growthPath,phrase} from './public/engine.js'
+test('Внешность меняется в час, сутки и трое суток без замены сохранения',()=>{
+ const s=fresh()
+ assert.equal(appearance(s),'baby')
+ for(const [age,before,after] of [[60,'baby','kitten'],[day,'kitten','teen'],[day*3,'teen',4]]){
+  Object.assign(s,{age:age-1,form:0})
+  assert.equal(appearance(s),before)
+  pass(s,1)
+  assert.equal(appearance(s),after)
+  assert.deepEqual(growthPath(JSON.parse(JSON.stringify(s))),[before,after])
+  delete s.grewFrom
+  assert.deepEqual(growthPath(s),[])
+ }
+})
+test('Если кот подрос без игрока, доступны все пропущенные переходы по порядку',()=>{
+ const s=fresh()
+ pass(s,day+2)
+ assert.deepEqual(growthPath(s),['baby','kitten','teen'])
+ const old={...fresh(),age:day+30,weight:19}
+ assert.equal(appearance(old),'teen')
+ assert.deepEqual(growthPath(old),[])
+ assert.equal(old.weight,19)
+ for(let form=1;form<=7;form++)assert.equal(appearance({...old,form,age:day*4}),form)
+ assert.deepEqual(growthPath({...s,dead:true}),[])
+})
+test('Торт, сытость и ругань соответствуют происходящему',()=>{
+ for(const manners of [0,55,100]){
+  const s={...fresh(),manners,food:100}
+  for(let i=0;i<8;i++){
+   s.age=i
+   assert.doesNotMatch(phrase(s),/жрать|голод|обед|еда/i)
+   assert.doesNotMatch(openingLine(s,'swear',true),/тыка|тыч|пальц|кис-кис/i)
+  }
+  assert.doesNotMatch(openingLine(s,'tip',true),/чаев|обед|доел|на чай/i)
+  assert.notEqual(openingLine(s,'tip',true),openingLine(s,'tip',true,true))
+ }
+})
+test('Обычные действия и уступки учитывают характер до изменения показателей',()=>{
+ for(const id of ['pet','meal','cake','clean','med','light']){
+  const responses=[0,50,100].map(manners=>act({...fresh(),manners},id,()=>0).text)
+  assert.equal(new Set(responses).size,3,id)
+ }
+ const polite={...fresh(),manners:70,wins:1}
+ assert.match(replyToDemand(polite,'cheat',true),/Спасибо/)
+ assert.equal(polite.manners,64)
+})

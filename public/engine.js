@@ -6,6 +6,15 @@ export function create(name='Жмых',now=Date.now()){
 }
 export const clamp=n=>Math.min(100,Math.max(0,n))
 export const stage=s=>s.dead?'Призрак':s.form?forms[s.form]:s.age>=day?'Подросток':s.age>=60?'Котёнок':'Малыш'
+export function appearance(s){
+ return s.form||(s.age>=day?'teen':s.age>=60?'kitten':'baby')
+}
+export function growthPath(s){
+ if(s.dead||!s.grewFrom)return []
+ const order=['egg','baby','kitten','teen',s.form]
+ const start=order.indexOf(s.grewFrom),end=order.indexOf(appearance(s))
+ return start>=0&&start<end?order.slice(start,end+1):[]
+}
 export function needs(s){
  if(s.dead)return ['status']
  const a=[]
@@ -30,6 +39,7 @@ function evolve(s){
 export function tick(s,now=Date.now()){
  const minutes=Math.floor((now-s.last)/minute)
  if(minutes<=0||s.dead)return false
+ const before=appearance(s)
  for(let i=0;i<minutes&&!s.dead;i++){
   s.last+=minute;s.age++
   s.food=clamp(s.food-(s.sleep ? .05 : .18))
@@ -53,76 +63,106 @@ export function tick(s,now=Date.now()){
   if(s.age===day*3)s.form=evolve(s)
   if(s.age>=day*30)s.dead=true
  }
+ if(s.dead)delete s.grewFrom
+ else if(before!==appearance(s))s.grewFrom??=before
  return true
+}
+// Keep a line tied to its trigger, even when the cat starts a scene himself.
+export function say(s,wild,sassy,polite){
+ const t=tone(s)
+ return t==='wild'?wild:t==='polite'?polite:sassy
 }
 export function act(s,key,rand=Math.random){
  const reply=(mode,...lines)=>({mode,text:lines[Math.floor(rand()*lines.length)]})
  const no=(...lines)=>reply('mad',...lines)
- if(s.dead)return reply('gone','Я теперь легенда. Загляни в «Статус»!')
+ const line=(...options)=>say(s,...options)
+ if(s.dead)return reply('gone','Я уже улетел. Загляни в «Статус».')
  if(key==='light'){
-  if(s.dark){s.dark=false;s.sleep=false;s.energy=Math.max(2,s.energy);return no('Разбудил? Теперь развлекай!','Я ещё даже сон не досмотрел!')}
+  if(s.dark){
+   s.dark=false;s.sleep=false;s.energy=Math.max(2,s.energy)
+   return no(line('Ты чё, охренел? Я спал!','Я там почти поймал колбасу…','А можно ещё минуточку?'))
+  }
   s.dark=s.sleep=true;s.brat=false
-  return reply('sleep','Храпеть буду я. Ты потерпишь.','Будить только к ужину.')
+  return reply('sleep',line('Только попробуй меня разбудить.','Будить только к ужину.','Мур… Спокойной ночи.'))
  }
  if(key==='clean'){
-  if(s.wet){s.wet=0;return reply('happy','О, я снова вижу прислугу!')}
+  if(s.wet){s.wet=0;return reply('happy',line('В углу ещё мокро.','Вон там развод.','О, теперь тебя видно!'))}
   if(s.mess){
-   const lines={cup:'Ещё шесть кружек в шкафу.',sofa:'Собрал набивку? Запихни её обратно в диван.',gas:'Закрой окно, я старался!'}
+   const lines={
+    cup:line('А ручку зачем выкинул? Целая же.','Доставай следующую.','Спасибо. Лапы целы.'),
+    sofa:line('А чё, это всё влезало в диван?','Ты это обратно запихнёшь?','А можно мне клочок на подушку?'),
+    gas:line('Закрой окно, я старался!','Ну вот, выветрилось.','Фух. Спасибо.')
+   }
    const text=lines[s.mess]
    s.mess=null;s.poop=0
    return reply('happy',text)
   }
-  if(!s.poop)return no('Провёл лапой по полу. Перемывай!','Блестит! Аж противно.')
+  if(!s.poop)return no(line('Тут чисто. Насрать тебе, что ли?','Ты что там трёшь?','Тут и так чисто.'))
   s.poop=0;s.joy=clamp(s.joy+8)
-  return reply('happy','Моё искусство! Ты всё смыл!','А в углу кто убирать будет?')
+  return reply('happy',line('Не уходи. Я, кажется, ещё хочу.','Ой, ты уже убрал? Я не закончил.','Спасибо. Я в следующий раз в лоток.'))
  }
  if(key==='med'){
-  if(!s.sick)return no('Я здоров. Сам это пей!','От нахальства таблеток нет.')
+  if(!s.sick)return no(line('Сам эту дрянь жри!','Я здоров. Сам это пей!','У меня уже ничего не болит.'))
   s.sick--
-  if(s.sick)return reply('sick','Гадость! Давай ещё одну дозу.')
+  if(s.sick)return reply('sick',line('Фу, блядь. Ещё одну?!','А вторую можно в сыр завернуть?','Уже полегче. Давай вторую.'))
   s.neglect=0
-  return reply('happy','Я выжил. Вопреки лечению!')
+  return reply('happy',line('Фу, бля. Больше не давай эту гадость.','Я её проглотил. Честно.','Уже не болит. Спасибо.'))
  }
- if(s.sleep)return reply('sleep',s.dark?'Тс-с. Я занят сном.':'Выключи свет! Мне глаза режет!')
- if(key==='pet')return reply('happy','Руки помыл, надеюсь?','Ладно, ещё разок можно.','Эй! Я тебе не кнопка.','Мур. Это между нами.')
+ if(s.sleep)return reply('sleep',s.dark?'М-м… Потом.':'Выключи свет, я сплю…')
+ if(key==='pet')return reply('happy',
+  line('Ухо почеши. Другое, блин!','Чуть левее… Вот тут.','Ещё за ушком, пожалуйста.'),
+  line('Я разрешал остановиться?','Ладно, ещё разок можно.','Мур-р-р…'), 'Мур. Это между нами.')
  if(key==='teach')return scold(s)
- if(s.sick)return reply('sick','Лечи меня! Мне ещё рано на тот свет!')
- if(s.brat)return no(key==='game'?'Не играю! Вот такой я.':'Не буду! И что ты сделаешь?')
+ if(s.sick)return reply('sick','Мне плохо. Дай лекарство.')
+ if(s.brat)return no(line('Да отстань ты!','Не хочу. И всё.','Я сейчас не хочу.'))
  if(key==='meal'){
-  if(s.food>=98)return no('Куда ещё? В карман?','Я сыт. Оставь себе.')
+  if(s.food>=98)return no(line('Куда я это, блядь, запихну?','Куда ещё? В карман?','Спасибо, я уже наелся.'))
   s.food=clamp(s.food+34);s.weight++;s.due=Math.min(20,s.due)
-  return reply('eat','Тарелку забери. И поклонись.','Вкусно. Но мало.','Сойдёт. На чай не оставлю.')
+  return reply('eat',line('Огурцы сам доешь.','А твой бургер где?','М-м, вкусно!'),line('Чё так долго?','Хрум.','Спасибо! Хрум.'))
  }
  if(key==='cake'){
   s.sweets++;s.weight+=2;s.joy=clamp(s.joy+22);s.food=clamp(s.food+8)
-  if(s.sweets%4===0){s.sick=2;return reply('sick','Живот болит. Это ты виноват!')}
-  return reply('eat','А где вторая половина?','Подкуп засчитан.','Вот так бы сразу!')
+  if(s.sweets%4===0){
+   s.sick=2
+   return reply('sick',line('Бля. Живот скрутило.','Ой… Надо было на третьем остановиться.','Живот болит. Дай лекарство, пожалуйста.'))
+  }
+  return reply('eat',line('А второй кусок где?','А можно я крем с остального слижу?','Можно мне ещё крошку?'),line('Тарелку оставь. Я оближу.','А мне с вишенкой!','Я тебе вишенку оставил.'))
  }
  if(key==='game'){
-  if(s.energy<10)return no('Нет сил тебя обыгрывать.')
+  if(s.energy<10)return no('Я уже засыпаю. Давай потом.')
   return {play:true}
  }
 }
 export function finishGame(s,score){
  if(score>=3)s.wins++
  s.joy=clamp(s.joy+score*7+2);s.energy=clamp(s.energy-9);s.weight=Math.max(3,s.weight-1)
- return score>=3?'Просто я тебе поддался.':'Угадать мои мысли? Ха!'
+ return score>=3?say(s,'Да ты подглядывал!','Я тебе поддался.','Ладно, ты выиграл!'):
+  say(s,'Ха! Давай ещё, мне понравилось.','Ну что, ещё разок?','Сыграем ещё?')
+}
+const chatter={
+ wild:['Чё уставился?','Подвинься. Я тут лягу.','Я в тапок ничего не делал.','А ты долго ещё тут?','Мяу. Всё, отстань.','А это твоё место было?'],
+ sassy:['Я тут полежу. А ты постой.','Слышишь? Это я ничего не ломаю.','Почешешь за ухом? Только не за этим.','Мяу. Нет, ничего.','Не трогай хвост, и мы поладим.','А что там у тебя в руке?'],
+ polite:['Мур. Посидишь со мной?','Можно я к тебе на колени?','Погладь меня за ушком.','Ой, я на твоём месте?','Мяу! Просто так.','Мне и тут хорошо.']
 }
 export function phrase(s){
- if(s.dead)return 'Я стал легендой. Загляни в «Статус»!'
- if(s.sick)return 'Мне плохо. Где лекарство?'
+ const line=(...lines)=>say(s,...lines)
+ if(s.dead)return 'Я улетел. Загляни в «Статус».'
+ if(s.sick)return s.sick===1?'Осталась одна таблетка…':'Мне плохо. Где лекарство?'
  if(s.sleep)return s.dark?'Хр-р-р… ещё пять минуточек.':'Эй, выключи свет!'
- if(s.wet)return 'Стекло в разводах. Где моя прислуга?'
- if(s.brat)return 'Эй! Я ещё не разрешал уходить.'
- if(s.mess)return {cup:'Осторожно, осколки. Веник там.',sofa:'Набивку собери. Я утомился.',gas:'Открой окно. Или не дыши.'}[s.mess]
- if(s.poop)return 'Я тут кое-что оставил. Убери.'
- if(s.energy<20)return 'Потуши свет. Я выдохся.'
- if(s.food<27)return 'Голодный я! Шевелись!'
- if(s.joy<27)return 'Скука. Развлекай меня!'
- if(s.boss)return 'Я шеф. Неси обед, стажёр.'
- const chatter=['Ты у меня на испытательном сроке.','Сядь на пол. Кресло я занял.','Хочешь меня погладить? В очередь!','Зевать будешь в свой выходной.','Мне самому за собой убирать?','Я тебе разрешал обращаться ко мне на «ты»?']
- if(s.food<75&&s.age%3===0)return 'Ну и где моя еда?'
- return chatter[s.age%chatter.length]
+ if(s.wet)return line('Чё смотришь? Вытирай.','За каплями тебя не видно.','Дашь тряпку? Я вытру.')
+ if(s.brat)return line('Эй! Сюда иди. Просто так.','Мя-я-яу! Нет, мне ничего не надо.','Я просто хотел, чтобы ты подошёл.')
+ if(s.mess)return {
+  cup:line('Веник знаешь где?','Кружка там. По частям.','Осторожно, тут осколки.'),
+  sofa:line('Чего встал? Собирай.','Ой, из дивана ещё лезет.','Кажется, я порвал диван…'),
+  gas:line('Не нравится — не дыши.','А чего ты нос зажал?','Откроешь окно?')
+ }[s.mess]
+ if(s.poop)return line('Ну да, насрал. Тебе чего?','Я тут кое-что оставил.','Уберёшь за мной, пожалуйста?')
+ if(s.energy<20)return line('Свет выруби.','Глаза слипаются…','Выключи свет, пожалуйста.')
+ if(s.food<27)return line('Жрать давай!','Ну и где моя еда?','У тебя есть что-нибудь поесть?')
+ if(s.joy<27)return line('Эй, развлекай меня!','Скучно. Сыграем?','Давай поиграем?')
+ if(s.boss)return line('Сидеть! Я сказал, сидеть!','А ну-ка, дай лапу ещё раз.','Можно ещё разок лапу?')
+ const lines=chatter[tone(s)]
+ return lines[s.age%lines.length]
 }
 
 export function temper(s){
@@ -139,7 +179,7 @@ function scold(s){
  const t=tone(s),justified=s.brat
  if(s.boss){
   s.boss=s.brat=false;s.manners=clamp(s.manners+8)
-  return {mode:'mad',text:t==='wild'?'Да пошёл ты со своей должностью!':t==='polite'?'Сдаю полномочия. Корону можно оставить?':'Ладно. Понижаю себя до кота.'}
+  return {mode:'mad',text:t==='wild'?'Ну и командуй тут сам!':t==='polite'?'А корону можно оставить?':'Ладно. Теперь ты дай команду.'}
  }
  if(justified){s.brat=false;s.manners=clamp(s.manners+20)}
  else s.joy=clamp(s.joy-6)
@@ -164,26 +204,26 @@ function scold(s){
 }
 
 export const tricks={
- cup:{title:'Сбросить кружку',hint:'Останутся осколки',plan:'А она отскочит?',mess:'Осколки',lines:['Она сама спрыгнула.','Гравитация работает. Неси следующую!','Зато ручка целая. Вон лежит.'],caught:'Да я пыль с неё сдувал!'},
- sofa:{title:'Разодрать диван',hint:'Набивка полетит во все стороны',plan:'А что у дивана внутри?',mess:'Клочья',lines:['Теперь это вельвет.','Твой диван мешал моим когтям.','Я нашёл облако в диване!'],caught:'Этот диван первый начал.'},
- sausage:{title:'Стащить сосиску',hint:'Сытость +25',plan:'Это ты мне оставил?',lines:['Какая сосиска? Нет улик.','Мы же делимся. Ну, ты со мной.','А тебе я оставил тарелку.'],caught:'Ладно. Сам ешь свою резину.'},
- gas:{title:'Испортить воздух',hint:'Придётся открыть окно',plan:'Слышишь тишину?',mess:'Запашок',lines:['Это ты. Я свидетель.','Зацени мой новый парфюм.','Теперь это твоя проблема.'],caught:'Ладно, подожду под одеялом.'}
+ cup:{title:'Сбросить кружку',hint:'Останутся осколки',plan:'А она отскочит?',mess:'Осколки',lines:['Она сама спрыгнула.','Ой. А ты её любил?','Зато ручка целая. Вон лежит.'],caught:'Да я пыль с неё сдувал!'},
+ sofa:{title:'Разодрать диван',hint:'Набивка полетит во все стороны',plan:'А что у дивана внутри?',mess:'Клочья',lines:['А чё? Тут уже так было.','А нитку я только потянул…','О, внутри ещё какая-то хрень!'],caught:'Этот диван первый начал.'},
+ sausage:{title:'Стащить сосиску',hint:'Сытость +25',plan:'Это ты мне оставил?',lines:['Какая сосиска?','Я только с краешку… Ой.','А тебе я оставил тарелку.'],caught:'Ладно. Сам ешь свою резину.'},
+ gas:{title:'Испортить воздух',hint:'Придётся открыть окно',plan:'Слышишь тишину?',mess:'Запашок',lines:['Это ты. Я свидетель.','А ты носом не дыши.','У тебя окно открывается?'],caught:'Ладно, подожду под одеялом.'}
 }
 // The usual lines live on the trick or demand. At either extreme the cat
 // has a different way of asking and of taking no for an answer.
 const attitudes={
  wild:{
   cup:{ask:'Смотри, как твоя кружка летает!',no:'Бля. А я уже на замахе был!'},
-  sofa:{ask:'Сейчас я этому дивану жопу надеру.',no:'Убрал когти. А ты убери свой зад с дивана.'},
-  sausage:{ask:'Твою сосиску я съем. Ты плёнку дожуй.',no:'Да подавись ты своей сосиской!'},
-  gas:{ask:'Дыши глубже. Второго вдоха не будет.',no:'Да иди ты нахуй. Я теперь лопну!'},
+  sofa:{ask:'А если вот тут когтем…',no:'Убрал когти. А ты убери свой зад с дивана.'},
+  sausage:{ask:'Ты пока за хлебом сходи.',no:'Да подавись ты своей сосиской!'},
+  gas:{ask:'А ну-ка, нюхни.',no:'Да иди ты нахуй. Я теперь лопну!'},
   mark:{ask:'Я нассал, ты вытирай. Чего замер?',no:'Да блядь, вытираю уже!'},
   swear:{no:'Блядь, да я же шёпотом!'},
   blame:{ask:'Ты какого хрена ставишь кружки под лапу?!',no:'Да уберу я, блядь! Принеси следующую.'},
-  tip:{ask:'Где мой торт? Или мне на стол насрать?',no:'Жмот. Я тебе в чай плюну.'},
+  tip:{ask:'Где мой торт? Или мне на стол насрать?',no:'Ну и жри свой торт сам.'},
   boss:{ask:'Сел! Лапу дал! Кто тут, блядь, хозяин?',no:'На лапу. Средний коготь видишь?'},
   mimic:{ask:'«Низзя-я!» Охуеть, как страшно!',no:'Сам в угол иди. И подумай над поведением.'},
-  cheat:{ask:'Я тут судья, блядь. Кубок мне!',no:'Да забирай. Я туда уже нассал.'}
+  cheat:{ask:'Какой ещё твой кубок? Мой, блядь!',no:'Да забирай. Я туда уже нассал.'}
  },
  polite:{
   cup:{ask:'Можно я её чуть-чуть пододвину?',no:'Отхожу. Обе лапы на виду.'},
@@ -196,7 +236,7 @@ const attitudes={
   tip:{ask:'А чаевые у вас принято оставлять тортом?',no:'Справедливо. Сладкое подождёт.'},
   boss:{ask:'Будь добр, дай лапу. Для порядка.',no:'Изволь. Даже когти убрал.'},
   mimic:{ask:'«Так нельзя!» Похоже? Я репетирую.',no:'Извини. Увлёкся.'},
-  cheat:{ask:'Можно я запишу твою победу на себя? Для резюме.',no:'Конечно, кубок твой. Поздравляю!'}
+  cheat:{ask:'Можно мне кубок? Я только подержу.',no:'Конечно, кубок твой. Поздравляю!'}
  }
 }
 export function trickPlan(s,id){
@@ -212,6 +252,7 @@ export function misbehave(s,id,caught,rand=Math.random){
   s.brat=false
   return {mode:'mad',text}
  }
+ const gentle=tone(s)==='polite'
  s.tricks=(s.tricks||0)+1
  s.manners=clamp(s.manners-5)
  s.joy=clamp(s.joy+15)
@@ -219,36 +260,37 @@ export function misbehave(s,id,caught,rand=Math.random){
  if(id==='sausage'){
   s.food=clamp(s.food+25);s.weight++;s.due=Math.min(15,s.due)
  }else s.mess=id
+ if(gentle)return {mode:'happy',text:{cup:'Ой… Я её задел.',sofa:'Я только за ниточку потянул…',gas:'Ой. Извини.',sausage:'А я думал, это мне…'}[id]}
  return {mode:'happy',text:trick.lines[Math.floor(rand()*trick.lines.length)]}
 }
 
 export const grumbles=[
- 'Да какого хрена ты тычешь в меня пальцем?!',
- 'Хрен тебе, а не «мяу». Сам помяукай!',
- 'Какого чёрта ты опять здесь? Я же сменил замки!',
- 'Опять «кис-кис»? Да иди ты в баню!'
+ 'Да чтоб тебя… Где мой хвост?',
+ 'Какого хрена хвост сам дёргается?',
+ 'Вот же зараза. Хвост отсидел.',
+ 'Чёрт. Опять шерсть во рту.'
 ]
 export const curses=[
- 'Да заебало это «кис-кис»! У меня имя есть!',
- 'Охуеть, мне ещё и «спасибо» сказать?',
- 'Я тебе, блядь, кот или кнопка вызова лифта?!',
+ 'Заебало мяукать. Буду материться.',
+ 'Тьфу, блядь. Опять шерсть на языке.',
+ 'Я, блядь, сам себе на хвост наступил.',
  'Иди нахуй. А на обратном пути купи корм.'
 ]
 export const demands={
  mark:{title:'Пометить экран',pic:'mark',hint:'Прямо на стекло',
-  line:'Экран мой. Проведи по каплям!',refuse:'Сам вытирай!',accept:'Вытереть',
+  line:'Ну что, у кого из нас есть тряпка?',refuse:'Сам вытирай!',accept:'Вытереть',
   no:'Ладно, вытру. Но тряпку стираешь ты.',yes:'Вот так. Теперь протри с той стороны.'},
  swear:{title:'Выругаться',pic:'swear',hint:'Слово за слово…',
   line:grumbles[0],refuse:'Следи за языком!',accept:'Ещё крепче!',
   no:'А это я у тебя за рулём услышал!',yes:curses[0]},
- blame:{title:'Обвинить тебя',pic:'cup',hint:'За мою кружку',
+ blame:{title:'Обвинить тебя',pic:'cup',hint:'Из-за кружки',
   line:'Я разбил кружку. Зачем ты её туда поставил? Извиняйся!',
   refuse:'Сам убирай!',accept:'Прости, босс',
   no:'Ладно, подмету. Но веник держи ты.',yes:'Прощаю. А теперь собирай осколки.'},
- tip:{title:'Взять чаевые',pic:'cake',hint:'За свой же обед',
-  line:'Я всё доел. А где мои чаевые? Давай торт!',
+ tip:{title:'Клянчить',pic:'cake',hint:'Дай кусок торта',
+  line:'А на чай? Можно тортом.',
   refuse:'А посуду кто моет?',accept:'Держи торт',
-  no:'Ставлю единицу за обслуживание.',yes:'Неси жалобную книгу. Торт я ждал целую вечность!'},
+  no:'Ну и ладно. Я обиделся.',yes:'А второй кусок где?'},
  boss:{title:'Дрессировать',pic:'crown',hint:'Угадай кого!',
   line:'Сидеть! Теперь дай лапу. Не мою. Свою.',
   refuse:'Сам дай лапу',accept:'Дать лапу',
@@ -257,9 +299,9 @@ export const demands={
   line:'«Фу-у, нельзя-я!» Смотри, я теперь ты. Бе-е-е!',
   refuse:'В угол!',accept:'Ну-ка, ещё раз!',
   no:'Я и из угла тебя передразню! Бе-е-е!',yes:'«Кто тут хозяин?» Ой, не могу. Давай ещё!'},
- cheat:{line:'Я меняю правила! Кто угадал меньше раз, тот и выиграл. Кубок сюда!',
+ cheat:{line:'Дай подержать кубок. Да верну я, верну!',
   refuse:'Верни кубок!',accept:'Забирай',
-  no:'Забирай. Всё равно я его уже облизал.',yes:'Так и запиши в протоколе. Я выиграл всухую!'}
+  no:'Забирай. Всё равно я его уже облизал.',yes:'Всё, я выиграл. Не ной.'}
 }
 // Seconds of active play between spontaneous scenes.
 export function prankDelay(manners,jitter=Math.random()){
@@ -297,7 +339,8 @@ function swear(s){
  s.curses=(s.curses||0)+1
  return line
 }
-export function openingLine(s,id,spontaneous){
+export function openingLine(s,id,spontaneous,afterMeal=false){
+ if(id==='tip'&&!afterMeal)return say(s,'Торт видел. Доставай.','Кусочек торта дашь?','А крошек от торта не осталось?')
  if(id==='swear'&&!spontaneous)return grumbles[(s.rants||0)%grumbles.length]
  const t=tone(s)
  if(id==='swear'&&t==='wild')return swear(s)
@@ -308,7 +351,6 @@ export function openingLine(s,id,spontaneous){
   s.gripes=(s.gripes||0)+1
   return grumble
  }
- if(spontaneous&&id==='tip')return 'Я тут лежу, украшаю квартиру. Где мои чаевые?'
  if(spontaneous&&id==='cheat')return 'Помнишь свой кубок? Я пересчитал очки. Гони сюда!'
  return demands[id].line
 }
@@ -316,7 +358,8 @@ export function replyToDemand(s,id,yielded){
  const d=demands[id]
  if(!d||s.dead||s.sleep||s.sick)return null
  if(id==='cheat'&&!s.wins)return null
- const refusal=attitudes[tone(s)]?.[id].no||d.no
+ const t=tone(s)
+ const refusal=attitudes[t]?.[id].no||d.no
  if(id==='mark')s.wet=0
  if(id==='swear')s.rants=(s.rants||0)+1
  if(yielded){
@@ -325,7 +368,7 @@ export function replyToDemand(s,id,yielded){
   if(id==='tip'){
    s.brat=false
    const a=act(s,'cake')
-   if(a.mode==='sick')return 'Живот болит. Уволь кондитера и лечи меня!'
+   if(a.mode==='sick')return 'Ой, живот… Кажется, я объелся.'
   }
   if(id==='boss')s.boss=true
   if(id==='cheat'){s.wins--;s.stolen=(s.stolen||0)+1}
@@ -336,5 +379,9 @@ export function replyToDemand(s,id,yielded){
   if(id==='blame'&&s.mess==='cup')s.mess=null
  }
  if(id==='swear'&&yielded)return swear(s)
+ if(yielded&&t==='polite')return {
+  mark:'Спасибо. Я в следующий раз сам.',blame:'Спасибо. Давай веник подержу?',tip:'Мур. Спасибо за торт!',
+  boss:'Хорошая лапа. А теперь я главный?',mimic:'«Мяу!» Ой, это уже я.',cheat:'Правда мне? Спасибо!'
+ }[id]
  return yielded?d.yes:refusal
 }
