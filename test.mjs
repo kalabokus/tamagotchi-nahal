@@ -91,7 +91,7 @@ test('Кубок можно отдать только с согласия поб
 })
 
 import {allSpots,spots,wipe,localPoint} from './public/glass.js'
-import {curses} from './public/engine.js'
+import {curses,prankDelay,nextPrank,demands,openingLine} from './public/engine.js'
 test('Влажное стекло сохраняется, уборка не затрагивает остальную комнату',()=>{
  const s=Object.assign(fresh(),{wet:allSpots,mess:'cup'})
  s.wet=wipe(s.wet,{x:2,y:13},{x:30,y:13})
@@ -111,10 +111,59 @@ test('Каждое пятно можно убрать касанием или о
  const canvas={getBoundingClientRect:()=>({width:284,height:140,left:2,top:15})}
  assert.deepEqual(localPoint(canvas,{clientX:34,clientY:63}),{x:16,y:13})
 })
-test('Крепкие реплики чередуются и требуют явного выбора',()=>{
+test('В ручной перепалке крепкие реплики чередуются после «Ещё крепче!»',()=>{
  const s=fresh()
  const clean=replyToDemand(s,'swear',false)
  assert.ok(!curses.includes(clean));assert.equal(s.curses,undefined)
  for(const line of curses)assert.equal(replyToDemand(s,'swear',true),line)
+ assert.equal(replyToDemand(s,'swear',true),curses[0])
+})
+test('Воспитание удлиняет паузу при любом разбросе таймера',()=>{
+ for(const jitter of [0,.5,1]){
+  let prev=0
+  for(let n=0;n<=100;n++){
+   const delay=prankDelay(n,jitter)
+   assert.ok(delay>=prev)
+   prev=delay
+  }
+  assert.deepEqual([0,50,100].map(n=>prankDelay(n,jitter)),[20,60,180].map(t=>t*(1+jitter/2)))
+ }
+})
+test('Все выходки доступны при любом воспитании, без повторов за круг',()=>{
+ const ids=[...Object.keys(tricks),...Object.keys(demands)]
+ for(const manners of [0,20,50,100]){
+  const s={...fresh(),manners,wins:1}
+  const played=ids.map(()=>nextPrank(s,()=>.35))
+  assert.deepEqual(played.sort(),[...ids].sort())
+  const last=s.prankCycle.at(-1)
+  assert.notEqual(nextPrank(s,()=>0),last)
+  assert.equal(s.wins,1)
+ }
+})
+test('Грязь и каприз не останавливают выходки, новая грязь не затирает старую',()=>{
+ const s={...fresh(),wet:allSpots,mess:'sofa',poop:2,brat:true,food:4}
+ const played=new Set(Array.from({length:25},()=>nextPrank(s)))
+ assert.deepEqual(played,new Set(['swear','tip','boss','mimic','sausage']))
+ assert.equal(s.wet,allSpots)
+ assert.equal(s.mess,'sofa')
+})
+test('Отключение, сон и болезнь ставят выходки на паузу только у этого кота',()=>{
+ for(const state of [{auto:false},{sick:1},{sleep:true},{dead:true}]){
+  const s={...fresh(),...state}
+  assert.equal(nextPrank(s),null)
+  assert.equal(s.prankCycle,undefined)
+ }
+ const s=fresh()
+ assert.equal(nextPrank(s,()=>0),'mark')
+ const restored=JSON.parse(JSON.stringify(s))
+ assert.notEqual(nextPrank(restored,()=>0),'mark')
+ assert.equal(nextPrank(fresh(),()=>.99),'swear')
+})
+test('Кот сам матерится с первой фразы, не дожидаясь ответа',()=>{
+ const s=fresh()
+ assert.ok(!curses.includes(openingLine(s,'swear',false)))
+ for(const line of curses)assert.equal(openingLine(s,'swear',true),line)
+ assert.equal(s.gaveIn,undefined)
+ assert.equal(s.stoodFirm,undefined)
  assert.equal(replyToDemand(s,'swear',true),curses[0])
 })
