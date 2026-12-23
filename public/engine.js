@@ -4,6 +4,37 @@ export function create(name='Жмых',now=Date.now()){
  return {name,born:now,last:now,age:0,weight:5,food:66,joy:83,energy:92,manners:20,poop:0,due:37,
   sick:0,sleep:false,dark:false,brat:false,callIn:12,neglect:0,mistakes:0,sweets:0,form:0,wins:0,dead:false}
 }
+// Older saves may lack counters or optional scene data. Only restore values
+// with the expected type, and never trust a missing pet or an invalid clock.
+export function readSave(raw){
+ let data
+ try{data=JSON.parse(raw)}catch{return null}
+ if(!Array.isArray(data?.players)||!data.players.length)return null
+ const players=[]
+ for(const saved of data.players){
+  if(!saved||!Number.isFinite(saved.born)||!Number.isFinite(saved.last))return null
+  const s=create('Жмых',saved.born)
+  for(const [key,value] of Object.entries(s)){
+   const v=saved[key]
+   if(typeof v===typeof value&&(typeof v!=='number'||Number.isFinite(v)))s[key]=v
+  }
+  for(const key of ['food','joy','energy','manners'])s[key]=clamp(s[key])
+  if(!Number.isInteger(s.form)||!forms[s.form])s.form=0
+  for(const key of ['caught','tricks','stolen','gaveIn','stoodFirm','backtalk','lectures','rants','curses','gripes','bratUntil']){
+   if(Number.isSafeInteger(saved[key])&&saved[key]>=0)s[key]=saved[key]
+  }
+  if(typeof saved.auto==='boolean')s.auto=saved.auto
+  if(saved.boss)s.boss=true
+  if(Number.isInteger(saved.wet))s.wet=saved.wet&63
+  if(['egg','baby','kitten','teen'].includes(saved.grewFrom))s.grewFrom=saved.grewFrom
+  if(isMess(saved.mess))s.mess=saved.mess
+  if(Array.isArray(saved.debris))s.debris=saved.debris.filter(isMess)
+  if(Array.isArray(saved.prankCycle))s.prankCycle=saved.prankCycle.filter(id=>typeof id==='string')
+  players.push(s)
+ }
+ const index=Number.isInteger(data.index)&&players[data.index]?data.index:0
+ return {index,players,sound:data.sound!==false}
+}
 export const clamp=n=>Math.min(100,Math.max(0,n))
 export const stage=s=>s.dead?'Призрак':s.form?forms[s.form]:s.age>=day?'Подросток':s.age>=60?'Котёнок':'Малыш'
 export function appearance(s){
@@ -21,10 +52,11 @@ export function needs(s){
  if(s.sick)a.push('med')
  if(s.poop||s.mess||s.wet)a.push('clean')
  if(s.sleep){if(!s.dark)a.push('light');return a}
- if(s.brat)a.push('teach')
+ if(s.brat&&!s.sick)a.push('teach')
  if(s.energy<20)a.push('light')
+ if(s.sick||s.brat)return a
  if(s.food<27)a.push('food')
- if(s.joy<27)a.push('game')
+ if(s.joy<27&&s.energy>=10)a.push('game')
  return a
 }
 function evolve(s){
@@ -50,9 +82,12 @@ export function tick(s,now=Date.now()){
   if(!s.sleep&&--s.due<=0){s.poop=Math.min(3,s.poop+1);s.due=148}
   if(!s.sleep&&!s.brat&&--s.callIn<=0){
    s.callIn=90+Math.floor(s.manners*1.6)
-   if(!needs(s).length)s.brat=true
+   if(!needs(s).length){s.brat=true;s.bratUntil=s.age+60}
   }
-  if(s.brat&&s.callIn>0&&s.age%60===0){s.brat=false;s.manners=clamp(s.manners-10);s.mistakes++}
+  if(s.brat){
+   s.bratUntil??=s.age+60
+   if(s.age>=s.bratUntil){s.brat=false;s.manners=clamp(s.manners-10);s.mistakes++}
+  }
   if(s.poop>=2||s.food===0||s.joy===0||s.sick){
    s.neglect++
    if(s.neglect%90===0)s.mistakes++
@@ -63,7 +98,7 @@ export function tick(s,now=Date.now()){
   if(s.age===day*3)s.form=evolve(s)
   if(s.age>=day*30)s.dead=true
  }
- if(s.dead)delete s.grewFrom
+ if(s.dead){s.sleep=s.dark=s.brat=s.boss=false;delete s.grewFrom}
  else if(before!==appearance(s))s.grewFrom??=before
  return true
 }
@@ -94,7 +129,7 @@ export function act(s,key,rand=Math.random){
     gas:line('Закрой окно, я старался!','Ну вот, выветрилось.','Фух. Спасибо.')
    }
    const text=lines[s.mess]
-   s.mess=null;s.poop=0
+   clearMess(s)
    return reply('happy',text)
   }
   if(!s.poop)return no(line('Тут чисто. Насрать тебе, что ли?','Ты что там трёшь?','Тут и так чисто.'))
@@ -178,7 +213,7 @@ function tone(s){
 function scold(s){
  const t=tone(s),justified=s.brat
  if(s.boss){
-  s.boss=s.brat=false;s.manners=clamp(s.manners+8)
+  s.boss=s.brat=false;s.manners=clamp(s.manners+(justified?20:8))
   return {mode:'mad',text:t==='wild'?'Ну и командуй тут сам!':t==='polite'?'А корону можно оставить?':'Ладно. Теперь ты дай команду.'}
  }
  if(justified){s.brat=false;s.manners=clamp(s.manners+20)}
@@ -207,7 +242,18 @@ export const tricks={
  cup:{title:'Сбросить кружку',hint:'Останутся осколки',plan:'А она отскочит?',mess:'Осколки',lines:['Она сама спрыгнула.','Ой. А ты её любил?','Зато ручка целая. Вон лежит.'],caught:'Да я пыль с неё сдувал!'},
  sofa:{title:'Разодрать диван',hint:'Набивка полетит во все стороны',plan:'А что у дивана внутри?',mess:'Клочья',lines:['А чё? Тут уже так было.','А нитку я только потянул…','О, внутри ещё какая-то хрень!'],caught:'Этот диван первый начал.'},
  sausage:{title:'Стащить сосиску',hint:'Сытость +25',plan:'Это ты мне оставил?',lines:['Какая сосиска?','Я только с краешку… Ой.','А тебе я оставил тарелку.'],caught:'Ладно. Сам ешь свою резину.'},
- gas:{title:'Испортить воздух',hint:'Придётся открыть окно',plan:'Слышишь тишину?',mess:'Запашок',lines:['Это ты. Я свидетель.','А ты носом не дыши.','У тебя окно открывается?'],caught:'Ладно, подожду под одеялом.'}
+ gas:{title:'Испортить воздух',hint:'Проветри через «Уборку»',plan:'Слышишь тишину?',mess:'Запашок',lines:['Это ты. Я свидетель.','А ты носом не дыши.','У тебя окно открывается?'],caught:'Ладно, подожду под одеялом.'}
+}
+const isMess=id=>typeof id==='string'&&!!tricks[id]?.mess
+export function leaveMess(s,id){
+ if(!isMess(id)||s.mess===id)return
+ const rest=(s.debris||[]).filter(other=>other!==id)
+ if(s.mess)rest.unshift(s.mess)
+ s.debris=rest
+ s.mess=id
+}
+function clearMess(s){
+ s.mess=s.debris?.shift()||null
 }
 // The usual lines live on the trick or demand. At either extreme the cat
 // has a different way of asking and of taking no for an answer.
@@ -259,7 +305,7 @@ export function misbehave(s,id,caught,rand=Math.random){
  s.energy=clamp(s.energy-3)
  if(id==='sausage'){
   s.food=clamp(s.food+25);s.weight++;s.due=Math.min(15,s.due)
- }else s.mess=id
+ }else leaveMess(s,id)
  if(gentle)return {mode:'happy',text:{cup:'Ой… Я её задел.',sofa:'Я только за ниточку потянул…',gas:'Ой. Извини.',sausage:'А я думал, это мне…'}[id]}
  return {mode:'happy',text:trick.lines[Math.floor(rand()*trick.lines.length)]}
 }
@@ -375,8 +421,9 @@ export function replyToDemand(s,id,yielded){
  }else{
   s.stoodFirm=(s.stoodFirm||0)+1
   s.manners=clamp(s.manners+8)
-  s.brat=false;s.boss=false
-  if(id==='blame'&&s.mess==='cup')s.mess=null
+  s.brat=false
+  if(id==='boss')s.boss=false
+  if(id==='blame'&&s.mess==='cup')clearMess(s)
  }
  if(id==='swear'&&yielded)return swear(s)
  if(yielded&&t==='polite')return {

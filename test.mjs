@@ -270,3 +270,86 @@ test('Обычные действия и уступки учитывают ха�
  assert.match(replyToDemand(polite,'cheat',true),/Спасибо/)
  assert.equal(polite.manners,64)
 })
+
+import {readSave,leaveMess} from './public/engine.js'
+test('Каприз в начале часа не влечёт немедленного штрафа',()=>{
+ const s={...fresh(),age:59,callIn:1}
+ pass(s,1)
+ assert.equal(s.brat,true)
+ assert.equal(s.manners,20)
+ pass(s,59)
+ assert.equal(s.brat,true)
+ const later=readSave(JSON.stringify({index:0,players:[s]})).players[0]
+ pass(later,1)
+ assert.equal(later.brat,false)
+ assert.equal(later.manners,10)
+ assert.equal(later.mistakes,1)
+ act(s,'teach')
+ pass(s,1)
+ assert.equal(s.manners,40)
+ assert.equal(s.mistakes,0)
+})
+test('Уборка мусора после нескольких пакостей не стирает другие последствия',()=>{
+ const s={...fresh(),poop:2}
+ misbehave(s,'sofa',false)
+ misbehave(s,'gas',false)
+ leaveMess(s,'cup')
+ const restored=readSave(JSON.stringify({index:0,players:[s]})).players[0]
+ replyToDemand(restored,'blame',false)
+ assert.equal(restored.mess,'gas')
+ act(restored,'clean')
+ assert.equal(restored.mess,'sofa')
+ act(restored,'clean')
+ assert.equal(restored.poop,2)
+ assert.deepEqual(needs(restored),['clean'])
+ act(restored,'clean')
+ assert.deepEqual(needs(restored),[])
+})
+test('Подсказки учитывают доступность еды и игры',()=>{
+ const s={...fresh(),food:2,joy:1,sick:2}
+ assert.deepEqual(needs(s),['med'])
+ act(s,'med');act(s,'med')
+ assert.deepEqual(needs(s),['food','game'])
+ s.energy=5
+ assert.deepEqual(needs(s),['light','food'])
+ s.brat=true
+ assert.deepEqual(needs(s),['teach','light'])
+})
+test('Отказ в торте не лишает кота короны, а выговор за каприз даёт 20 пунктов',()=>{
+ const s={...fresh(),boss:true}
+ replyToDemand(s,'tip',false)
+ assert.equal(s.boss,true)
+ s.brat=true
+ act(s,'teach')
+ assert.equal(s.boss,false)
+ assert.equal(s.manners,48)
+})
+test('В конце жизни кот выходит из ночного режима',()=>{
+ const s={...fresh(),age:30*day-1,sleep:true,dark:true,boss:true}
+ pass(s,1)
+ assert.equal(s.dead,true)
+ assert.equal(s.dark,false)
+ assert.equal(s.sleep,false)
+ assert.equal(s.boss,false)
+ assert.deepEqual(needs(s),['status'])
+})
+test('Сохранения без новых полей, неверный индекс и повреждённые данные',()=>{
+ for(const bad of ['{','null','{}','[]','{"players":[]}','{"players":[null]}','{"players":[{}]}'])assert.equal(readSave(bad),null)
+ const a={...fresh(),form:75,prankCycle:3,manners:180,wet:255}
+ const restored=readSave(JSON.stringify({index:4,players:[a]}))
+ assert.equal(restored.index,0)
+ assert.equal(restored.players[0].form,0)
+ assert.equal(restored.players[0].manners,100)
+ assert.equal(restored.players[0].wet,63)
+ assert.ok(nextPrank(restored.players[0]))
+})
+test('Настройки и прогресс двух питомцев сохраняются раздельно',()=>{
+ const a={...fresh(),boss:true,auto:false,wet:7,wins:2,age:99,backtalk:2}
+ const b={...create('Гром',8),form:5,age:day*4,auto:true,prankCycle:['mark','gas']}
+ leaveMess(a,'sofa');leaveMess(a,'cup')
+ const data={index:1,sound:false,players:[a,b]}
+ const restored=readSave(JSON.stringify(data))
+ assert.deepEqual(restored,data)
+ act(restored.players[1],'cake')
+ assert.equal(restored.players[0].sweets,0)
+})
