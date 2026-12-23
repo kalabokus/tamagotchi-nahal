@@ -1,19 +1,39 @@
 import {allSpots,drawGlass,localPoint,wipe} from './glass.js'
 import {landscape} from './sky.js'
 import {icon,character,logo,scene,demandScene,drawGrowth,growthMs} from './art.js'
-import {create,say,stage,appearance,growthPath,forms,needs,tick,act,finishGame,phrase,day,tricks,misbehave,demands,replyToDemand,openingLine,temper,temperNames,trickPlan,prankDelay,canPrank,nextPrank} from './engine.js'
+import {create,readSave,leaveMess,say,stage,appearance,growthPath,forms,needs,tick,act,finishGame,phrase,day,tricks,misbehave,demands,replyToDemand,openingLine,temper,temperNames,trickPlan,prankDelay,canPrank,nextPrank} from './engine.js'
 const $=q=>document.querySelector(q),$$=q=>Array.from(document.querySelectorAll(q))
 const dialog=$('dialog'),content=$('#content'),key='nahal-v1'
 let data,pet,response,expiry=0,frame=0,game=null,audio,growth=null,preview=null,tipAt=0
+let writable=true
+function protectSave(){
+ writable=false
+ $('#warning').textContent='Не удалось прочитать сохранение. Оно осталось нетронутым. После перезагрузки новые изменения пропадут.'
+ $('#warning').hidden=false
+}
 function load(){
- try{return JSON.parse(localStorage.getItem(key))}catch{return null}
+ try{
+  const raw=localStorage.getItem(key)
+  if(raw===null)return null
+  const restored=readSave(raw)
+  if(!restored)protectSave()
+  return restored
+ }catch{
+  writable=false
+  $('#warning').hidden=false
+  return null
+ }
 }
 function save(){
- try{localStorage.setItem(key,JSON.stringify(data))}catch{$('#warning').hidden=false}
+ if(!writable)return
+ try{
+  localStorage.setItem(key,JSON.stringify(data))
+  $('#warning').hidden=true
+ }catch{$('#warning').hidden=false}
 }
-data=load()||{index:0,players:[create()],sound:true}
+data=load()
+if(!data){data={index:0,players:[create()],sound:true};save()}
 pet=data.players[data.index]
-save()
 function beep(notes=[550,710]){
  if(!data.sound||!window.AudioContext)return
  try{
@@ -51,7 +71,7 @@ window.addEventListener('resize',()=>landscape($('#sky')))
 $$('[data-icon]').forEach(x=>x.append(icon(x.dataset.icon)))
 $$('.spark').forEach((x,i)=>x.append(icon(i===1||i===2?'plus':'spark')))
 $('.speaker').innerHTML='<i></i>'.repeat(6)
-const egg=()=>Date.now()-pet.born<2200
+const egg=()=>!pet.dead&&pet.age===0&&Date.now()>=pet.born&&Date.now()-pet.born<2200
 const speaking=()=>expiry>Date.now()
 function soundIcon(){
  $('#sound').replaceChildren(icon(data.sound?'on':'off'))
@@ -85,13 +105,13 @@ function draw(){
 function render(){
  const req=needs(pet)
  $('#profile b').textContent=pet.boss?'Босс '+pet.name:pet.name
- const orders=pet.boss?{food:'Подать',clean:'Драить',teach:'Свергнуть'}:{}
+ const orders=pet.boss?{food:'Подать',clean:'Драить',teach:stunt?'Ругать':'Свергнуть'}:{}
  for(const id of ['food','clean','teach']){
   const b=$('#'+id)
   b.lastChild.textContent=orders[id]||controls[id]
   b.title=controls[id]
  }
- $('#teach').classList.toggle('overthrow',!!pet.boss)
+ $('#teach').classList.toggle('overthrow',!!pet.boss&&!stunt)
  $('.screen').classList.toggle('night',pet.dark)
  $('time').textContent=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})
  const text=egg()?'Эй, кто там снаружи?':speaking()?response.text:phrase(pet)
@@ -123,7 +143,10 @@ function update(){
  const req=needs(pet).join()
  if(tick(pet)){
   if(stunt&&(pet.dead||pet.sleep||pet.sick))endStunt()
-  if(pet.dead&&dialog.open)close()
+  if(pet.dead||pet.sleep||pet.sick){
+   tipAt=0;growth=null;expiry=0
+   if(dialog.open&&(pet.dead||game))close()
+  }
   if(req!==needs(pet).join()&&needs(pet).length)beep([988,740,988])
   save()
  }
@@ -169,24 +192,25 @@ function troubleMenu(old=false){
  auto.checked=pet.auto!==false
  function explain(){
   const low=prankDelay(pet.manners,0),high=prankDelay(pet.manners,1)
-  $('#content p').textContent=old?'У тебя есть 5,5 секунды, чтобы остановить кота. За ним можно убрать кнопкой «Уборка».':
-   auto.checked?characterLabel()+'. Пауза между выходками — '+low+'–'+high+' с. Чем хуже манеры, тем грубее ответ.':'Кот не затевает споры и не матерится сам. Ты можешь запустить любую сценку.'
+  $('#content p').textContent=old?'У тебя есть 5,5 секунды, чтобы нажать «Лапы прочь!». Если кот успеет напакостить, поможет «Уборка».':
+   auto.checked?characterLabel()+'. Пауза между выходками — '+low+'–'+high+' с. Чем хуже манеры, тем грубее ответ.':'Теперь ты сам выбираешь, когда запустить сценку. Без просьбы кот материться не будет.'
  }
  auto.onchange=()=>{pet.auto=auto.checked;resetTimer();save();explain()}
  explain()
  content.append(button(old?'К выходкам нахала':'Кошачьи пакости',()=>troubleMenu(!old),'switch-mode'))
 }
 function beginDemand(id,{skipIntro=false,automatic=false,afterMeal=false,retort}={}){
- if(pet.dead||pet.sleep||pet.sick||egg()||dialog.open)return
+ if(pet.dead||pet.sleep||pet.sick||egg()||dialog.open||(id==='cheat'&&!pet.wins))return
  expiry=0;streak=0
  const intro=!skipIntro&&((id==='blame'&&pet.mess!=='cup')||(id==='mark'&&!pet.wet))
  $('#trickStage').classList.toggle('wet',id==='mark')
  stunt={id,demand:true,automatic,phase:intro?'intro':'ask',at:performance.now()}
  $('.stage').hidden=true
  $('#trickStage').hidden=false
+ if(pet.boss)render()
  $('#countdown').hidden=intro||!automatic
  $('#verdict').hidden=intro
-  const warning=id==='mark'?say(pet,'А ну отойди. Сейчас брызнет.','Я тут помечу, ладно?','Ой, я сейчас не дотерплю…'):
+ const warning=id==='mark'?say(pet,'А ну отойди. Сейчас брызнет.','Я тут помечу, ладно?','Ой, я сейчас не дотерплю…'):
   say(pet,'Смотри, с одного тычка!','Спорим, не разобьётся?','Ой, сейчас упадёт!')
  $('#taunt').textContent=intro?warning:retort||openingLine(pet,id,automatic,afterMeal)
  if(automatic)save()
@@ -233,7 +257,7 @@ function runDemand(elapsed){
   return drawGlass($('#scene'),stunt.phase,elapsed,appearance(pet),stunt.phase==='intro'?allSpots:stunt.phase==='ask'?pet.wet:stunt.toClean,stunt.cursor)
  }
  if(stunt.phase==='intro'&&elapsed>=1450){
-  pet.mess='cup';save();render()
+  leaveMess(pet,'cup');save();render()
   beep([830,554,330,147])
   return beginDemand('blame',{skipIntro:true,automatic:stunt.automatic})
  }
@@ -255,6 +279,7 @@ function beginStunt(id,automatic=false){
  stunt={id,automatic,phase:'ready',at:performance.now()}
  $('.stage').hidden=true
  $('#trickStage').hidden=false
+ if(pet.boss)render()
  $('#taunt').textContent=trickPlan(pet,id)
  $('#catchIt').textContent='Лапы прочь!'
  $('#allowIt').textContent='Давай!'
@@ -335,7 +360,15 @@ function choose(id){
  tipAt=0
  if(growth){growth=null;render()}
  update()
- if((stunt?.phase==='ready'||stunt?.phase==='ask')&&id==='teach')return decide(true)
+ if(stunt&&id==='teach'){
+  if(stunt.phase==='intro'){
+   if(stunt.id==='mark')pet.wet=allSpots
+   else leaveMess(pet,'cup')
+   stunt.phase='ask'
+  }
+  if(stunt.phase==='ready'||stunt.phase==='ask')decide(true)
+  return
+ }
  endStunt()
  if(id==='status'||pet.dead)return status()
  if(egg())return beep([440])
@@ -377,7 +410,7 @@ function animatePreview(){
  if(time>=growthMs*4)preview=null
 }
 function showGrowth(){
- popup('Взросление','<canvas id="growthPreview"></canvas><p id="growthLabel"></p><p class="small">Выбери облик для примерки. В игре кот вырастет по-своему.</p><div class="looks"></div>')
+ popup('Взросление','<canvas id="growthPreview"></canvas><p id="growthLabel"></p><p class="small">Нажми на портрет, чтобы примерить облик. Это не повлияет на взросление кота.</p><div class="looks"></div>')
  const canvas=$('#growthPreview'),label=$('#growthLabel')
  function selectLook(selected){
   dialog.scrollTop=0
@@ -411,21 +444,21 @@ function status(){
  const rows=[
   ['Возраст',Math.floor(pet.age/day)+' дн. '+Math.floor(pet.age%day/60)+' ч. '+pet.age%60+' мин.'],
   ['Вес',pet.weight+' г'],['Воспитание',pet.manners+' %'],['Характер',temperNames[temper(pet)]],['Здоровье',pet.dead?'Улетел':pet.sick?(pet.sick===1?'Нужна ещё одна доза':'Нужны две дозы'):'Здоров'],
-  ['Сколько раз ты уступил',pet.gaveIn||0],['Сколько раз дал отпор',pet.stoodFirm||0],
+  ['Уступки в спорах',pet.gaveIn||0],['Отказы в спорах',pet.stoodFirm||0],
   ['Кубков у кота',pet.stolen||0],
   ['Удачные пакости',pet.tricks||0],['Сорванные пакости',pet.caught||0],
-  ['Чистота',pet.wet?'Мокрый экран':tricks[pet.mess]?.mess||(pet.poop?pet.poop+(pet.poop===1?' кучка':' кучки'):'Чисто')],['Победы',pet.wins],['До боли в животе',(4-pet.sweets%4)+(pet.sweets%4===3?' кусок торта':' куска торта')]
+  ['Чистота',pet.wet?'Мокрый экран':tricks[pet.mess]?.mess||(pet.poop?pet.poop+(pet.poop===1?' кучка':' кучки'):'Чисто')],['Победы',pet.wins],['До переедания',(4-pet.sweets%4)+(pet.sweets%4===3?' кусок торта':' куска торта')]
  ]
  popup(stage(pet),rows.map(([k,v])=>'<div class="row"><span>'+k+'</span><b>'+v+'</b></div>').join('')+'<p>«'+(pet.dead?'Я улетел. Заведи ещё одного!':say(pet,'Чё смотришь? Это всё шерсть.','А хвост ты тоже взвесил?','Я подрос, да?'))+'»</p>')
  content.prepend(button('Посмотреть взросление',showGrowth,'growth-link'))
  if(pet.dead)content.append(button('Новое яйцо',()=>{
-  data.players[data.index]=pet=create(pet.name);resetTimer();expiry=0;save();close();render()
+  data.players[data.index]=pet=create(pet.name);resetTimer();streak=0;expiry=0;save();close();render()
  },'submit'))
 }
 function start(){
  beep()
  game={round:1,score:0,locked:false}
- popup('Куда я повернусь?','<p id="points"></p><canvas id="match"></canvas><p id="result">«Три раза угадаешь — ты выиграл!»</p>')
+ popup('Куда я повернусь?','<p id="points"></p><canvas id="match"></canvas><p id="result">«Угадаешь три раза — победа твоя!»</p>')
  character($('#match'),'idle',0,appearance(pet))
  $('#points').textContent='Раунд 1 из 5 · Верных ответов — 0'
  choices(['← Влево',()=>guess(false)],['Вправо →',()=>guess(true)])
@@ -448,7 +481,7 @@ function guess(right){
   $('.choices').remove()
   if(g.score>=3&&pet.auto!==false){
    $('#result').textContent='«'+say(pet,'Эй! А кубок-то мой!','Чур, кубок мне!','А можно мне подержать кубок?')+'»'
-   choices(['Забрать кубок',()=>{close();beginDemand('cheat')}],['Готово',close])
+   choices(['Поспорить',()=>{close();beginDemand('cheat')}],['Оставить себе',close])
   }else choices(['Ещё раз',()=>choose('game')],['Готово',close])
   return
  }
@@ -463,6 +496,9 @@ function guess(right){
 }
 function profiles(){
  beep()
+ let changed=false
+ for(const player of data.players)if(tick(player))changed=true
+ if(changed){save();render()}
  popup('Мои питомцы','<form><input id="name" maxlength="12" required aria-label="Имя питомца" autocomplete="off"><button class="submit">Сохранить имя</button></form><p>Выбрать питомца</p><div class="players"></div>')
  $('#name').value=pet.name
  $('form').onsubmit=e=>{
@@ -493,56 +529,68 @@ $('#help').onclick=()=>{
   <div class="temper">${characterLabel()}</div>
   <details open>
    <summary>Когда нажимать «Ругать»?</summary>
-   <p>Если на кнопке «Ругать» появился значок <b class="notice">!</b>, кот капризничает. Нажми «Ругать», и воспитание вырастет на 20 пунктов. За выговор без причины кот потеряет 6 пунктов настроения.</p>
-   <p>Во время спора или пакости нажми <b>«Ругать»</b> или выбери левый ответ. Кот получит 8 пунктов воспитания, даже если огрызнётся.</p>
+   <p>Если на кнопке «Ругать» появился значок <b class="notice">!</b>, кот капризничает. Нажми «Ругать», чтобы прибавить 20 пунктов воспитания. Если целый час игнорировать каприз, воспитание снизится на 10 пунктов. За выговор без причины кот потеряет 6 пунктов настроения.</p>
+   <p>Когда кот спорит или готовит пакость, нажми <b>«Ругать»</b> или выбери левый ответ. Воспитание вырастет на 8 пунктов, даже если кот огрызнётся.</p>
   </details>
   <details>
    <summary>Как меняется характер?</summary>
    <p><b>0–29 % · Без тормозов.</b> Матерится и может послать тебя в ответ на выговор.</p>
    <p><b>30–69 % · Задира.</b> Ворчит, язвит и передразнивает тебя.</p>
    <p><b>70–100 % · Джентльмен.</b> Хулиганит реже. Если виноват, извинится. Если нет, спокойно возразит.</p>
-   <p>Точный процент и характер смотри в «Статусе». Чем лучше манеры, тем дольше паузы между выходками.</p>
+   <p>Уровень воспитания и характер смотри в меню «Статус». Чем лучше манеры, тем дольше паузы между выходками. Воспитание не может опуститься ниже 0 % или превысить 100 %.</p>
   </details>
   <details>
    <summary>Как остановить выходку?</summary>
-   <p><b>Спор.</b> Если кот начал его сам, у тебя есть 10 секунд. Левый ответ означает отказ, правый — уступку. Если уступишь, воспитание снизится на 6 пунктов. Если промолчишь, кот отстанет, но грязь останется.</p>
-   <p><b>Кошачья пакость.</b> Видишь «Лапы прочь!»? У тебя есть 5,5 секунды, чтобы нажать эту кнопку. Если опоздаешь или нажмёшь «Давай!», кот сделает своё дело и потеряет 5 пунктов воспитания.</p>
-   <p><b>Мокрый экран.</b> Нажми «Сам вытирай!», чтобы кот убрал за собой. Если протрёшь капли пальцем или мышью, это засчитается как уступка. Чтобы продолжить, нажми «Уборка».</p>
+   <p><b>Спор.</b> Если кот сам начал спор, у тебя есть 10 секунд на ответ. Левый ответ означает отказ, правый — уступку. Если уступишь, воспитание снизится на 6 пунктов, а настроение улучшится на 12. Если промолчишь, кот отстанет, но грязь останется.</p>
+   <p><b>Кошачья пакость.</b> Нажми «Лапы прочь!» в течение 5,5 секунды. Если опоздаешь или нажмёшь «Давай!», кот сделает своё дело и потеряет 5 пунктов воспитания.</p>
+   <p><b>Мокрый экран.</b> Нажми «Сам вытирай!», чтобы кот убрал за собой. Если протрёшь капли пальцем или мышью либо нажмёшь «Вытереть всё», кот решит, что ты ему уступил. Нажми «Уборка», чтобы вернуться к стеклу.</p>
   </details>
   <details>
    <summary>Как запустить или отключить сценки?</summary>
-   <p>Открой меню <b>«Нахал»</b>. Выбери сценку или зайди в «Кошачьи пакости». В споре, который ты начал сам, время на ответ не ограничено.</p>
-   <p>Сними галочку <b>«Самовольные выходки и мат»</b>, чтобы кот сам не хулиганил и не матерился. В сценке «Выругаться» кнопка «Ещё крепче!» вызовет мат при любом воспитании.</p>
-   <p>Если дашь коту лапу, он станет боссом. «Подать» заменит «Еду», «Драить» — «Уборку». Нажми «Свергнуть», чтобы вернуть кнопкам прежние названия.</p>
+   <p>Когда кот здоров и не спит, открой меню <b>«Нахал»</b>. Выбери сценку или зайди в «Кошачьи пакости». В споре, который ты начал сам, время на ответ не ограничено. В «Кошачьих пакостях» таймер работает всегда.</p>
+   <p>Если не хочешь, чтобы кот сам хулиганил и матерился, сними галочку <b>«Самовольные выходки и мат»</b>. Настройка действует только для этого питомца. В сценке «Выругаться» кнопка «Ещё крепче!» вызовет мат при любом воспитании.</p>
+   <p>Если дашь коту лапу, он станет боссом. Кнопка «Еда» превратится в «Подать», а «Уборка» — в «Драить». Когда сценка закончится, нажми «Свергнуть», чтобы вернуть прежние названия.</p>
   </details>
   <details>
    <summary>Еда, сон, уборка и лечение</summary>
    <p><b>Еда.</b> Бургер утоляет голод. Торт поднимает настроение, но от каждого четвёртого куска болит живот. Торт, который кот выпросил у тебя, тоже считается.</p>
    <p><b>Свет.</b> Выключи свет, чтобы уложить кота спать. Он проснётся сам. Чтобы разбудить его раньше, включи свет.</p>
-   <p><b>Уборка.</b> Убирай за котом, пока не исчезнет значок <b class="notice">!</b>. Если он заболел, дважды нажми «Лечить».</p>
+   <p><b>Уборка.</b> Убирай за котом, пока не исчезнет значок <b class="notice">!</b>. Осколки, клочья и запах убираются по очереди.</p>
+   <p><b>Лечение.</b> Когда кот заболеет, дважды нажми «Лечить». Если ты уже дал первую дозу, хватит одного нажатия. Пока кот болен, он не ест и не играет.</p>
   </details>
   <details>
    <summary>Как выиграть кубок?</summary>
    <p>Нажми «Игра» и угадай, куда повернётся кот. Используй кнопки или клавиши ← и →. Для победы нужно угадать хотя бы 3 раза из 5.</p>
-   <p>Если кот потребует кубок, нажми «Верни кубок!». Если выберешь «Забирай», одна твоя победа перейдёт коту.</p>
+   <p>Победа засчитывается сразу. Если включены самовольные выходки, после победы можно нажать «Оставить себе» или «Поспорить». В споре за кубок выбери «Верни кубок!», чтобы сохранить победу. Если нажмёшь «Забирай», победа перейдёт коту.</p>
   </details>
   <details>
    <summary>Взросление и сохранение</summary>
-   <p>Нажми на имя, чтобы переименовать кота, завести ещё одного или выбрать другого. Игра сохраняется в этом браузере. Время идёт и при закрытой вкладке.</p>
-   <p>Через час малыш станет котёнком, через сутки — подростком, через трое суток — взрослым котом. Чтобы посмотреть все стадии и семь взрослых обликов, открой «Статус» и нажми «Посмотреть взросление». Если он улетит, открой «Статус» и выбери «Новое яйцо».</p>
+   <p>Нажми на имя, чтобы переименовать кота, завести ещё одного или выбрать другого. Сохранение привязано к этому браузеру и адресу игры. У локальной версии и сайта на GitHub Pages разные сохранения. Время идёт даже при закрытой вкладке.</p>
+   <p>Через час малыш станет котёнком, через сутки — подростком, через трое суток — взрослым котом. Каким он станет, зависит от ухода, воспитания, сладостей и побед в игре.</p>
+   <p>Открой «Статус» и нажми «Посмотреть взросление», чтобы увидеть все стадии и семь взрослых обликов. Если питомец улетит, выбери «Новое яйцо» в том же меню.</p>
   </details>
  </div>`)
  content.append(button('Понятно',close,'submit'))
 }
 window.addEventListener('storage',e=>{
- if(e.key!==key||!e.newValue)return
- const incoming=JSON.parse(e.newValue)
+ if(e.key!==key&&e.key!==null)return
+ if(e.newValue===null){
+  writable=false
+  $('#warning').textContent='Сохранение удалено в другой вкладке. Обнови страницу, чтобы начать новую игру.'
+  $('#warning').hidden=false
+  return
+ }
+ const incoming=readSave(e.newValue)
+ if(!incoming)return protectSave()
+ writable=true
+ $('#warning').hidden=true
  const other=incoming.players[incoming.index]
- const switched=data.index!==incoming.index||other.dead||other.born!==pet.born
+ const switched=data.index!==incoming.index||other.dead!==pet.dead||other.born!==pet.born
  if(switched||other.auto!==pet.auto)resetTimer()
- if(switched||other.sleep||other.dead||other.sick){growth=null;tipAt=0}
- if(switched&&dialog.open)close()
- const changed=['wet','tricks','caught','gaveIn','stoodFirm','curses'].some(k=>other[k]!==pet[k])
+ if(switched||other.sleep||other.dead||other.sick||other.auto!==pet.auto){growth=null;tipAt=0}
+ if(switched)streak=0
+ if(dialog.open&&(switched||(game&&(other.sick||other.sleep))))close()
+ const changed=['wet','mess','tricks','caught','gaveIn','stoodFirm','curses','wins'].some(k=>other[k]!==pet[k])
  if(stunt&&(switched||changed||other.sleep||other.sick||(stunt.automatic&&other.auto===false)))endStunt()
  data=incoming;pet=data.players[data.index];expiry=0;soundIcon();render()
 })
